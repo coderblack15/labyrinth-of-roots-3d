@@ -13,6 +13,7 @@ var bar: HBoxContainer
 var who_lbl: Label
 var stat_lbl: RichTextLabel
 var cards_box: HFlowContainer
+var prompt_box: VBoxContainer
 var info_lbl: RichTextLabel
 var log_lbl: RichTextLabel
 var ban: VBoxContainer
@@ -75,6 +76,9 @@ func _ready() -> void:
 	stat_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	stat_lbl.add_theme_font_size_override("normal_font_size", 16)
 	hb.add_child(stat_lbl)
+	prompt_box = VBoxContainer.new()
+	prompt_box.add_theme_constant_override("separation", 6)
+	bv.add_child(prompt_box)
 	info_lbl = RichTextLabel.new()
 	info_lbl.bbcode_enabled = true
 	info_lbl.fit_content = true
@@ -95,13 +99,15 @@ func _ready() -> void:
 	bv.add_child(log_lbl)
 	# camera turns and the ground key, small, at the right edge
 	var side := VBoxContainer.new()
-	side.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
+	# (top right, under the turn bar, so the column never lands on the bottom panel)
+	side.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	side.offset_top = 96
 	side.offset_right = -8
 	side.offset_left = -64
 	side.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	side.add_theme_constant_override("separation", 6)
 	root.add_child(side)
-	for b in [["Turn", "turn"], ["Key", "key"]]:
+	for b in [["+", "in"], ["−", "out"], ["Me", "me"], ["Turn", "turn"], ["Key", "key"]]:
 		var btn := Button.new()
 		btn.text = b[0]
 		btn.custom_minimum_size = Vector2(56, 40)
@@ -139,6 +145,12 @@ var battle
 func _side(k: String) -> void:
 	if k == "turn":
 		battle.turn_cam(1)
+	elif k == "in":
+		battle.zoom(0.8)
+	elif k == "out":
+		battle.zoom(1.25)
+	elif k == "me":
+		battle.focus_me()
 	else:
 		key_panel.visible = not key_panel.visible
 		if key_panel.visible:
@@ -209,9 +221,32 @@ func order(list: Array, b) -> void:
 		tr.tooltip_text = u.name
 		bar.add_child(tr)
 
+# The strike prompt: when a foe is right next to your piece, a big button strikes it
+# with the piece's own weapon in one tap (the odds are on the button).
+func prompt(list: Array, b) -> void:
+	for c in prompt_box.get_children():
+		prompt_box.remove_child(c)
+		c.queue_free()
+	for f in list:
+		var btn := Button.new()
+		btn.text = "%s %s (%d HP)   ·   %d%% to hit" % [f.card, f.name if f.named else "the " + f.name, f.hp, int(round(f.odds * 100))]
+		btn.custom_minimum_size = Vector2(0, 54)
+		btn.add_theme_font_size_override("font_size", 19)
+		btn.add_theme_color_override("font_color", Color("1d1408"))
+		btn.add_theme_color_override("font_hover_color", Color("1d1408"))
+		btn.add_theme_color_override("font_pressed_color", Color("1d1408"))
+		btn.add_theme_stylebox_override("normal", main.ui._sb(Color("d9b25a"), Color("f3d27a"), 10, 10))
+		btn.add_theme_stylebox_override("hover", main.ui._sb(Color("e8c46a"), Color("fff0b0"), 10, 10))
+		btn.add_theme_stylebox_override("pressed", main.ui._sb(Color("b8923e"), Color("f3d27a"), 10, 10))
+		btn.pressed.connect(func(): b.picked.emit({"type": "auto", "pos": f.pos}))
+		prompt_box.add_child(btn)
+
 func panel(u, b) -> void:
 	battle = b
+	if u == null:
+		prompt([], b)
 	for c in cards_box.get_children():
+		cards_box.remove_child(c)
 		c.queue_free()
 	if u == null:
 		who_lbl.text = ""
@@ -246,7 +281,9 @@ func panel(u, b) -> void:
 	cards_box.add_child(end)
 
 func facing(u: Dictionary, b) -> void:
+	prompt([], b)
 	for c in cards_box.get_children():
+		cards_box.remove_child(c)
 		c.queue_free()
 	info("Face a way: tap a blue square next to %s. Foes who come at the side or back get +2 or +4." % ("you" if u.id == "you" else u.name))
 	var keep := Button.new()
@@ -280,6 +317,7 @@ func log_line(s: String) -> void:
 
 func result(r: String, b, after := "Fight again") -> void:
 	for c in cards_box.get_children():
+		cards_box.remove_child(c)
 		c.queue_free()
 	var good := r == "victory"
 	banner("Victory" if good else ("Burr drags you clear" if r == "dragged out" else "The fight stalls"),

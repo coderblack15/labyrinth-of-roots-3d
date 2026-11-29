@@ -956,6 +956,7 @@ func player_turn(u: Dictionary) -> void:
 	sel_card = ""
 	pend = null
 	undo_to = null
+	cur_unit = u
 	_focus_on(u.pos)
 	ui.banner(("Your turn" if u.id == "you" else u.name + "'s turn"), "")
 	while u.alive and not over:
@@ -981,6 +982,14 @@ func player_turn(u: Dictionary) -> void:
 		elif ev.type == "card":
 			sel_card = "" if sel_card == ev.card else ev.card
 			pend = null
+		elif ev.type == "auto" and not u.acted:
+			# the strike prompt: one tap, the piece's own weapon, at a foe right next to it
+			var t = at(ev.pos)
+			if t != null and t.alive and t.side != u.side and card_ok(u, u.cards[0]):
+				sel_card = ""
+				pend = null
+				await act(u, u.cards[0], t)
+				u.acted = true
 		elif ev.type == "tile":
 			await _tap(u, ev.pos)
 	_clear_ov()
@@ -1046,6 +1055,7 @@ func _refresh(u: Dictionary) -> void:
 		_ov(pend, "pend")
 	_ov(u.pos, "focus")
 	ui.panel(u, self)
+	ui.prompt(_close_foes(u), self)
 	if pend != null:
 		var t = at(pend)
 		var o := odds(u, t, card, u.pos)
@@ -1067,6 +1077,22 @@ func _refresh(u: Dictionary) -> void:
 		ui.info("Play a card, or end the turn.")
 	else:
 		ui.info("Move, or end the turn.")
+
+# Foes right next to u that its own weapon (its first card) can hit now, best odds first:
+# these get the big strike buttons, so on a phone you don't have to tap the piece itself.
+func _close_foes(u: Dictionary) -> Array:
+	var out := []
+	if u.acted or u.cards.is_empty():
+		return out
+	var k: String = u.cards[0]
+	if not card_ok(u, k) or not MAPS.CARDS[k].get("melee", false):
+		return out
+	for p in targets(u, k, u.pos):
+		var t = at(p)
+		if t != null and t.side != u.side and dist(p, u.pos) == 1:
+			out.append({"pos": p, "name": t.name, "named": t.get("kind", "") == "cap", "hp": t.hp, "odds": odds(u, t, k, u.pos), "card": MAPS.CARDS[k].name})
+	out.sort_custom(func(a, b): return a.odds > b.odds)
+	return out.slice(0, 3)
 
 func _die_txt(die: Array, twice: bool) -> String:
 	var n: int = die[0] * (2 if twice else 1)
@@ -1376,7 +1402,22 @@ var tier := 0       # how far into the journey: you and Burr grow with each dung
 var closeup := ""
 var th := {}        # the dungeon's theme: stone, plants, light
 var cover := ""     # how low cover looks here: eggs, roots, rocks, crates, ice, crystal, reeds   # a piece's id: the camera stays close on it (for stills)
+# On a phone held upright the camera follows the piece whose turn it is, closer in,
+# so the pieces are big enough to tap. Pinch or + / − overrides the distance.
+var zoom_set := false
+var cur_unit = null
+
+func _portrait() -> bool:
+	var vs := get_viewport().get_visible_rect().size
+	return vs.y > vs.x
+
 func _focus_on(p: Vector2i) -> void:
+	if closeup == "" and _portrait():
+		cam_focus = tile_pos(p)
+		cam_pan = Vector3.ZERO
+		if not zoom_set:
+			cam_zoom = 0.55
+		return
 	if closeup != "":
 		for u in units:
 			if u.id == closeup and u.alive:
@@ -1421,7 +1462,22 @@ func turn_cam(d: int) -> void:
 	cam_turn += d
 
 func zoom(f: float) -> void:
-	cam_zoom = clamp(cam_zoom * f, 0.5, 1.6)
+	cam_zoom = clamp(cam_zoom * f, 0.28, 1.6)
+	zoom_set = true
+
+# "Me": in close on the piece whose turn it is (or on you), to pick out foes for a shot.
+func focus_me() -> void:
+	var u = cur_unit
+	if u == null or not u.alive:
+		for v in units:
+			if v.id == "you" and v.alive:
+				u = v
+	if u == null:
+		return
+	cam_focus = tile_pos(u.pos)
+	cam_pan = Vector3.ZERO
+	cam_zoom = 0.4
+	zoom_set = true
 
 func _unhandled_input(e: InputEvent) -> void:
 	if e is InputEventKey and e.pressed and not e.echo:
@@ -1479,7 +1535,7 @@ func _unhandled_input(e: InputEvent) -> void:
 func pick(sp: Vector2):
 	var cam: Camera3D = world.cam
 	var best = null
-	var bd := 40.0
+	var bd := 48.0
 	for u in living():
 		var wp: Vector3 = u.piv.global_position
 		if cam.is_position_behind(wp):

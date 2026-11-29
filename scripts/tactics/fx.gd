@@ -359,7 +359,6 @@ func push_in(at: Vector3, hold: float) -> void:
 	var z0: float = b.cam_zoom
 	var f0: Vector3 = b.cam_focus
 	var tw := create_tween()
-	tw.set_ignore_time_scale(true)
 	tw.tween_property(b, "cam_zoom", z0 * 0.62, 0.25).set_trans(Tween.TRANS_SINE)
 	tw.parallel().tween_property(b, "cam_focus", f0.lerp(Vector3(at.x, 0, at.z), 0.6), 0.25)
 	tw.tween_interval(hold)
