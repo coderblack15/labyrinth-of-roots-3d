@@ -80,6 +80,7 @@ func _ready() -> void:
 			get_tree().reload_current_scene()
 
 var kith := {}   # the Kithcaller's beast for this fight, from the 2D game (see _from_2d)
+var foes := {}   # the story fight's own foe, from the 2D game: {"unit": unit dict, "count": n, "boss": bool} (see _foes)
 var battle_key := ""
 var battle
 
@@ -180,6 +181,8 @@ func _from_2d(q: Dictionary) -> void:
 	var hp: int = clampi(int(round(float(q.get("hpf", "1")) * mx)), 1, mx)
 	if q.has("kith"):
 		await _kith(q, tier)
+	if q.has("fn"):
+		await _foes(q, tier)
 	world.player.visible = false
 	var res: Dictionary = await run_battle(board, hp, "Back to the story", tier)
 	var hpf: float = float(res.hp) / float(mx)
@@ -199,22 +202,107 @@ func _kith(q: Dictionary, tier: int) -> void:
 		"spd": 11, "mv": 4, "cards": ["bite", "drag"], "art": "res://art/pieces/tok_burr.webp", "small": true, "tex": null}
 	kith.max = mx
 	kith.hp = clampi(int(round(float(q.get("khf", "1")) * mx)), 1, mx)
-	var img := Image.new()
-	var ok := false
-	if OS.has_feature("web") and q.get("kpic", "") == "1":
-		var hr := HTTPRequest.new()
-		add_child(hr)
-		var url = JavaScriptBridge.eval("new URL('../../art/b_%s.webp', window.location.href).href" % String(q.kith).uri_encode(), true)
-		if url is String and hr.request(url) == OK:
-			var r: Array = await hr.request_completed
-			if r[1] == 200 and img.load_webp_from_buffer(r[3]) == OK:
-				ok = true
-		hr.queue_free()
-	if not ok:
+	var img = null
+	if q.get("kpic", "") == "1":
+		img = await _art_2d("art/b_%s.webp" % String(q.kith).uri_encode())
+	if img == null:
 		# no painting: a plain dark disc with a pale ring, the way an unpainted piece looks
 		img = Image.create(64, 64, false, Image.FORMAT_RGBA8)
 		img.fill(Color("3a3028"))
 	kith.tex = ImageTexture.create_from_image(img)
+
+# A painting from the 2D game's own folder (path as the 2D page has it, e.g. art/b_ID.webp).
+# Only on the web, where the 3D page sits at godot/play/ beside the game. null if it can't be had.
+func _art_2d(path: String):
+	if not OS.has_feature("web") or path == "" or path.begins_with("data:") or ".." in path:
+		return null
+	var img := Image.new()
+	var ok := false
+	var hr := HTTPRequest.new()
+	add_child(hr)
+	var url = JavaScriptBridge.eval("new URL('../../' + %s, window.location.href).href" % JSON.stringify(path), true)
+	if url is String and hr.request(url) == OK:
+		var r: Array = await hr.request_completed
+		if r[1] == 200:
+			var b: PackedByteArray = r[3]
+			var low := path.to_lower()
+			var err := ERR_FILE_UNRECOGNIZED
+			if low.ends_with(".webp"):
+				err = img.load_webp_from_buffer(b)
+			elif low.ends_with(".png"):
+				err = img.load_png_from_buffer(b)
+			elif low.ends_with(".jpg") or low.ends_with(".jpeg"):
+				err = img.load_jpg_from_buffer(b)
+			ok = err == OK
+	hr.queue_free()
+	return img if ok else null
+
+# The story fight's own foe takes the board instead of the dungeon's: one foe, or a pack of them.
+#   fn = its name, fu = one of a pack (e.g. "spider"), fc = how many (1 = a single foe),
+#   fhf = its HP share left, fac / fatk / fd = AC, to-hit and damage dice (NdS), fb = 1 for a boss,
+#   fk = person | beast | pack, fpic = its painting in the 2D art folder, fcast = 1 for a caster.
+# Its look: the 2D painting first, then a 3D piece of the same name, then a plain silhouette.
+func _foes(q: Dictionary, tier: int) -> void:
+	var count: int = clampi(int(q.get("fc", "1")), 1, 6)
+	var boss: bool = q.get("fb", "") == "1"
+	# a short name for the piece: "Varro Duskwane, the Violet Baron" → "Varro Duskwane", "A gang Hexer" → "Gang Hexer"
+	var nm := String(q.fn).get_slice(",", 0).strip_edges()
+	var named := count == 1 and nm != "" and nm[0] == nm[0].to_upper()
+	for art in ["A ", "An ", "The "]:
+		if nm.begins_with(art):
+			nm = nm.substr(art.length())
+			named = false
+	nm = nm.substr(0, 1).to_upper() + nm.substr(1)
+	var one := String(q.get("fu", ""))
+	if count > 1 and one != "":
+		nm = one.substr(0, 1).to_upper() + one.substr(1)
+	var dd: PackedStringArray = String(q.get("fd", "1d6")).split("d")
+	var dn: int = clampi(int(dd[0]) if dd.size() == 2 else 1, 1, 3)
+	var ds: int = clampi(int(dd[1]) if dd.size() == 2 else 6, 4, 12)
+	var base: int = ((30 if boss else 16) + tier * 3) if count == 1 else 5 + tier
+	var u := {"name": nm, "side": "foe", "kind": "cap" if boss else "sol", "hp": base, "max": base,
+		"hit": clampi(int(q.get("fatk", "4")), 2, 9) + tier / 5, "ac": clampi(int(q.get("fac", "12")), 9, 19),
+		"die": [dn, ds, tier / 4], "spd": 8 if count == 1 else 7, "mv": 3,
+		"cards": ["strike", "heavy"] if count == 1 else ["strike"], "big": boss, "small": count > 2, "tex": null, "named": named}
+	if q.get("fcast", "") == "1":
+		# a caster (fcast=1): throws hexes from range and would rather keep its distance
+		u.caster = true
+		u.cards = ["hexbolt", "strike"]
+	if count == 1:
+		u.hp = clampi(int(round(float(q.get("fhf", "1")) * base)), 1, base)
+	var img = await _art_2d(String(q.get("fpic", "")))
+	if img != null:
+		u.tex = ImageTexture.create_from_image(img)
+	else:
+		var art := _piece_for(String(q.fn), one)
+		if art != "":
+			u.art = art
+			u.medal = art.ends_with("tok_spider.png")
+		else:
+			var svg := Image.new()
+			var kind := String(q.get("fk", "pack" if count > 1 else "beast"))
+			svg.load_svg_from_string(FACES.SVG.get(kind, FACES.SVG.beast), 1.0)
+			u.tex = ImageTexture.create_from_image(svg)
+	foes = {"unit": u, "count": count, "boss": boss}
+
+const FACES = preload("res://scripts/tactics/faces.gd")
+
+# A 3D piece whose name the 2D foe carries ("Varro Duskwane, the Violet Baron" → Varro Duskwane's piece),
+# or whose single name is the pack's ("spider"). Empty when none fits.
+func _piece_for(name: String, one: String) -> String:
+	var MP = preload("res://scripts/tactics/maps.gd")
+	var GN = preload("res://scripts/tactics/gen_boards.gd")
+	var n := name.to_lower()
+	var o := one.to_lower()
+	for table in [MP.UNITS, GN.UNITS]:
+		for k in table:
+			var d: Dictionary = table[k]
+			if d.side != "foe":
+				continue
+			var core := String(d.name).to_lower().trim_prefix("the ").get_slice(",", 0).strip_edges()
+			if core.length() >= 4 and (core in n or (o != "" and (core == o or core + "s" == o or core == o.trim_suffix("s")))):
+				return d.art
+	return ""
 
 # A dungeon is its run of tactics boards (scripts/tactics/campaign.gd).
 # "all" plays every dungeon in chapter order, starting fresh in each.

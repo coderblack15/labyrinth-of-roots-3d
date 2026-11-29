@@ -232,6 +232,8 @@ func prompt(list: Array, b) -> void:
 		btn.text = "%s %s (%d HP)   ·   %d%% to hit" % [f.card, f.name if f.named else "the " + f.name, f.hp, int(round(f.odds * 100))]
 		btn.custom_minimum_size = Vector2(0, 54)
 		btn.add_theme_font_size_override("font_size", 19)
+		btn.clip_text = true
+		btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		btn.add_theme_color_override("font_color", Color("1d1408"))
 		btn.add_theme_color_override("font_hover_color", Color("1d1408"))
 		btn.add_theme_color_override("font_pressed_color", Color("1d1408"))

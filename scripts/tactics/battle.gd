@@ -187,8 +187,24 @@ func build() -> void:
 			if G[y][x] in ["P", "#"]:
 				_pillar_growth(tile_nodes[Vector2i(x, y)], Vector2i(x, y))
 	_rim()
-	for u in board.units:
-		spawn(u[0], Vector2i(u[1], u[2]))
+	var story_foes: Dictionary = main.get("foes") if main.get("foes") is Dictionary else {}
+	if story_foes.is_empty():
+		for u in board.units:
+			spawn(u[0], Vector2i(u[1], u[2]))
+	else:
+		# a story fight from the 2D game: its own foe takes the dungeon foes' squares (a captain's first)
+		var slots := []
+		var caps0: Array = board.get("captains", [])
+		for u in board.units:
+			if MAPS.unit(u[0]).side == "foe":
+				if u[0] in caps0:
+					slots.push_front(Vector2i(u[1], u[2]))
+				else:
+					slots.append(Vector2i(u[1], u[2]))
+			else:
+				spawn(u[0], Vector2i(u[1], u[2]))
+		for i in min(int(story_foes.count), slots.size()):
+			spawn("story_foe", slots[i], story_foes.unit.duplicate())
 	# the Kithcaller's beast, sent over from the 2D game, takes the square beside you
 	if main.get("kith") is Dictionary and not main.kith.is_empty():
 		var you = me()
@@ -605,7 +621,7 @@ func spawn(id: String, p: Vector2i, given := {}) -> Dictionary:
 		"die": d.die, "spd": d.spd, "mv": d.mv, "cards": d.cards.duplicate(), "pos": p,
 		"face": Vector2i(0, 1) if d.side == "foe" else Vector2i(0, -1), "ct": float(rng.randi_range(1, 30)),
 		"res": 0, "used": {}, "stun": 0, "climb": d.get("climb", false) or d.get("fly", false),
-		"wade": d.get("wade", false) or d.get("fly", false), "alive": true, "moved": false, "acted": false, "mv0": []}
+		"wade": d.get("wade", false) or d.get("fly", false), "caster": d.get("caster", false), "named": d.get("named", d.get("kind", "") == "cap"), "alive": true, "moved": false, "acted": false, "mv0": []}
 	if tier > 0 and id in ["you", "burr"]:
 		# a dungeon further on: you've grown, as the 2D hero does with levels
 		u.max += tier * (2 if id == "you" else 1)
@@ -646,12 +662,13 @@ func spawn(id: String, p: Vector2i, given := {}) -> Dictionary:
 	q.mesh = qm
 	var sm := ShaderMaterial.new()
 	sm.shader = TOKEN
-	var art: String = d.art
+	var art: String = d.get("art", "")
 	if art == "hero":
 		art = "res://art/pieces/tok_hero_%s.webp" % main.story.S.get("pr", "they")
 	sm.set_shader_parameter("art", d.tex if d.get("tex") != null else load(art))
 	sm.set_shader_parameter("medal", 1.0 if d.get("medal", false) else 0.0)
-	sm.set_shader_parameter("ring_col", Color("6fd08c") if u.side == "you" else Color("e0573f"))
+	# a caster's ring is violet, so you can tell at a glance which foe throws spells
+	sm.set_shader_parameter("ring_col", Color("6fd08c") if u.side == "you" else (Color("a070e0") if u.caster else Color("e0573f")))
 	sm.set_shader_parameter("rim_col", Color("cfa850") if u.kind != "cap" else Color("f3d27a"))
 	q.material_override = sm
 	q.layers = 3
@@ -665,6 +682,16 @@ func spawn(id: String, p: Vector2i, given := {}) -> Dictionary:
 	back.rotation_degrees = Vector3(90, 0, 0)
 	back.position = Vector3(0, 0, -0.02)
 	card.add_child(back)
+	if u.caster:
+		# a violet spell-light hangs over a caster's piece and bobs as it breathes
+		var orb := MeshInstance3D.new()
+		orb.mesh = M.sph(0.15, 10)
+		orb.material_override = M.glow(Color("b08cff"), 2.4)
+		orb.position = Vector3(0, disc * 0.62, 0)
+		piv.add_child(orb)
+		var bob := orb.create_tween().set_loops()
+		bob.tween_property(orb, "position:y", disc * 0.62 + 0.08, 0.9).set_trans(Tween.TRANS_SINE)
+		bob.tween_property(orb, "position:y", disc * 0.62, 0.9).set_trans(Tween.TRANS_SINE)
 	u.piv = piv
 	u.card = card
 	u.mat = sm
@@ -885,7 +912,7 @@ func run() -> String:
 	for u in units:
 		_hp_show(u)
 	ui.banner(board.title, board.blurb)
-	if not board.get("captains", []).is_empty() or String(board.get("key", "")).ends_with("boss"):
+	if not caps().is_empty() or String(board.get("key", "")).ends_with("boss") or (main.get("foes") is Dictionary and main.foes.get("boss", false)):
 		await fx.sweep()
 	await wait(2.2 if not fast else 0.4)
 	while not over:
@@ -1090,7 +1117,7 @@ func _close_foes(u: Dictionary) -> Array:
 	for p in targets(u, k, u.pos):
 		var t = at(p)
 		if t != null and t.side != u.side and dist(p, u.pos) == 1:
-			out.append({"pos": p, "name": t.name, "named": t.get("kind", "") == "cap", "hp": t.hp, "odds": odds(u, t, k, u.pos), "card": MAPS.CARDS[k].name})
+			out.append({"pos": p, "name": t.name, "named": t.get("named", t.get("kind", "") == "cap"), "hp": t.hp, "odds": odds(u, t, k, u.pos), "card": MAPS.CARDS[k].name})
 	out.sort_custom(func(a, b): return a.odds > b.odds)
 	return out.slice(0, 3)
 
@@ -1148,7 +1175,7 @@ func act(u: Dictionary, k: String, t: Dictionary) -> void:
 func _shot(u: Dictionary, t: Dictionary) -> void:
 	var b := MeshInstance3D.new()
 	b.mesh = M.sph(0.07, 6)
-	b.material_override = M.glow(Color("c8e070") if u.side == "foe" else Color("e0d0b0"), 2.0)
+	b.material_override = M.glow(Color("b08cff") if u.caster else (Color("c8e070") if u.side == "foe" else Color("e0d0b0")), 2.0)
 	root.add_child(b)
 	b.position = u.node.position + Vector3(0, 0.8, 0)
 	var tw := create_tween()
@@ -1176,7 +1203,7 @@ func hit(a: Dictionary, t: Dictionary, c: Dictionary) -> void:
 		dmg += 2
 		_say(a, "charge!", Color("f3d27a"))
 		_log(_verb(a, "charge") + "!")
-	_log("%s %s for %d (d20 %d)" % [_verb(a, "crit" if crit else "hit"), t.name, dmg, r])
+	_log("%s %s%s for %d (d20 %d)" % [_verb(a, "crit" if crit else "hit"), t.name, (" with a " + c.name) if c.get("ranged", false) else "", dmg, r])
 	last_from = a.pos
 	await hurt(t, dmg, crit)
 	if c.get("stun", false) and t.alive:
@@ -1249,10 +1276,16 @@ func down(u: Dictionary) -> void:
 	_say(u, msg, Color("e0d0b0"))
 	# the chess piece topples over, away from the blow
 	fx.toppled(u, last_from)
-	var caps: Array = board.get("captains", [])
+	var caps: Array = caps()
 	if u.side == "foe" and (living("foe").is_empty() or u.id in caps):
 		await fx.final_blow(u.node.position)
 	await wait(0.75)
+
+# The pieces whose fall ends the fight. A story fight from the 2D game has none: every foe must fall.
+func caps() -> Array:
+	if main.get("foes") is Dictionary and not main.foes.is_empty():
+		return []
+	return board.get("captains", [])
 
 func check_end() -> void:
 	if over:
@@ -1262,7 +1295,7 @@ func check_end() -> void:
 		over = true
 		result = "dragged out"
 		return
-	var caps: Array = board.get("captains", [])
+	var caps: Array = caps()
 	if not caps.is_empty():
 		var up := false
 		for u in living("foe"):
@@ -1325,6 +1358,8 @@ func plan(u: Dictionary) -> Dictionary:
 					+ (3.0 if t.kind == "cap" else 0.0) - c.get("cost", 0) * 1.5 + (1.5 if c.get("stun", false) else 0.0)
 				sc -= sink + (0.0 if p != u.pos else -0.3)
 				sc += 0.3 * level(p)
+				if u.caster and c.get("ranged", false):
+					sc += 1.5  # a caster would rather throw a spell than come to blows
 				if sc > 0.0 and (best == null or sc > best.sc):
 					best = {"sc": sc, "k": k, "p": p, "t": t, "r": r}
 	if best != null:

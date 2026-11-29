@@ -115,6 +115,7 @@ const CARDS := {
 	"breath": {"name": "Furnace Breath", "min": 2, "max": 3, "ranged": true, "die": [1, 6, 0], "text": "A gout of kiln-heat. Tall cover blocks it."},
 	"lash": {"name": "Lash", "min": 2, "max": 2, "ranged": true, "die": [1, 4, 1], "text": "A whip of vine or chain from two squares off."},
 	"jolt": {"name": "Jolt", "min": 2, "max": 3, "ranged": true, "die": [1, 4, 1], "text": "A crack of brine-lightning through the air."},
+	"hexbolt": {"name": "Hex Bolt", "min": 2, "max": 4, "ranged": true, "die": [1, 8, 0], "text": "A caster's curse, thrown from range. Tall cover blocks it."},
 	"spray": {"name": "Venom Spray", "min": 2, "max": 3, "ranged": true, "die": [1, 6, 0], "text": "Venom from range. Tall cover blocks it."},
 }
 
