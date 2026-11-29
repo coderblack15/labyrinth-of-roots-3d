@@ -115,6 +115,10 @@ const CARDS := {
 	"breath": {"name": "Furnace Breath", "min": 2, "max": 3, "ranged": true, "die": [1, 6, 0], "text": "A gout of kiln-heat. Tall cover blocks it."},
 	"lash": {"name": "Lash", "min": 2, "max": 2, "ranged": true, "die": [1, 4, 1], "text": "A whip of vine or chain from two squares off."},
 	"jolt": {"name": "Jolt", "min": 2, "max": 3, "ranged": true, "die": [1, 4, 1], "text": "A crack of brine-lightning through the air."},
+	# the Rootsinger's songs (2D: the tenth calling). Breath pays for songs; Thorn Shot costs none.
+	"thorn": {"id": "thorn", "name": "Thorn Shot", "min": 1, "max": 7, "ranged": true, "text": "A singing stone, thrown and called home. Needs sight. No Breath."},
+	"briar": {"id": "briar", "name": "Briar Lash", "breath": 2, "min": 1, "max": 5, "ranged": true, "sure": true, "text": "A sung whip of briar. Needs sight; it never misses. 2 Breath."},
+	"hum": {"id": "hum", "name": "Mending Hum", "breath": 2, "min": 0, "max": 3, "ally": true, "heal": true, "text": "Hum a wound shut: you or a friend within 3 squares. 2 Breath."},
 	"hexbolt": {"name": "Hex Bolt", "min": 2, "max": 4, "ranged": true, "die": [1, 8, 0], "text": "A caster's curse, thrown from range. Tall cover blocks it."},
 	"spray": {"name": "Venom Spray", "min": 2, "max": 3, "ranged": true, "die": [1, 6, 0], "text": "Venom from range. Tall cover blocks it."},
 }

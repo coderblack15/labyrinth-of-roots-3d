@@ -52,6 +52,9 @@ var last_from := Vector2i.ZERO # where the last blow came from, so a piece rocks
 var cam_pan := Vector3.ZERO
 var cam_focus := Vector3.ZERO
 var drag_from := Vector2.ZERO
+var piece_drag := false     # dragging your own piece to a square (see _drag_show)
+var drag_to = null          # the square it would go to
+var drag_path: Node3D = null
 var dragging := false
 var press := false
 var fingers := {}
@@ -633,6 +636,23 @@ func spawn(id: String, p: Vector2i, given := {}) -> Dictionary:
 	if id == "you":
 		var nm: String = main.story.S.get("name", "")
 		u.name = nm if nm != "" else "You"
+		var v = main.get("voice")
+		if v is Dictionary and not v.is_empty():
+			# a Rootsinger from the 2D game: Thorn Shot in place of the sling, and the songs they know
+			u.br = v.br
+			u.brmax = v.brmax
+			var cs: Array = u.cards.duplicate()
+			var i := cs.find("sling")
+			if i >= 0:
+				cs[i] = "thorn"
+			else:
+				cs.append("thorn")
+			for k in [["lash", "briar"], ["hum", "hum"]]:
+				if k[0] in v.sp:
+					cs.append(k[1])
+			u.cards = cs
+			u.card_die = {"thorn": [v.tsd[0], v.tsd[1], 2 + v.pow], "briar": [2, 4, v.pow], "hum": [2, 4, v.pow]}
+			u.card_hit = {"thorn": v.tsatk}
 	var n := Node3D.new()
 	n.position = tile_pos(p)
 	root.add_child(n)
@@ -845,7 +865,7 @@ func side_of(from: Vector2i, t: Dictionary) -> String:
 
 func card_ok(u: Dictionary, k: String) -> bool:
 	var c: Dictionary = MAPS.CARDS[k]
-	return c.get("cost", 0) <= u.res
+	return c.get("cost", 0) <= u.res and c.get("breath", 0) <= u.get("br", 0)
 
 func in_range(u: Dictionary, c: Dictionary, p: Vector2i, from: Vector2i) -> bool:
 	var dd := dist(from, p)
@@ -854,6 +874,11 @@ func in_range(u: Dictionary, c: Dictionary, p: Vector2i, from: Vector2i) -> bool
 func targets(u: Dictionary, k: String, from: Vector2i) -> Array:
 	var c: Dictionary = MAPS.CARDS[k]
 	var out := []
+	if c.get("ally", false):
+		for t in living():
+			if t.side == u.side and (t.hp < t.max or not c.get("heal", false)) and in_range(u, c, t.pos, from) and (c.get("max", 0) < 2 or los(from, t.pos) or t == u):
+				out.append(t.pos)
+		return out
 	for t in living():
 		if t.side != u.side and t != u and in_range(u, c, t.pos, from):
 			if c.get("melee", false) and abs(level(t.pos) - level(from)) >= 2 and not u.get("climb", false):
@@ -891,7 +916,9 @@ func is_charge(u: Dictionary, t: Dictionary, c: Dictionary) -> bool:
 	return true
 
 func odds(a: Dictionary, t: Dictionary, k: String, from: Vector2i) -> float:
-	var need: int = t.ac - a.hit
+	if MAPS.CARDS[k].get("sure", false) or MAPS.CARDS[k].get("heal", false):
+		return 1.0
+	var need: int = t.ac - a.get("card_hit", {}).get(k, a.hit)
 	for x in mods(a, t, from):
 		need -= x[1]
 	return clamp((21.0 - need) / 20.0, 0.05, 0.95)
@@ -1030,7 +1057,7 @@ func player_turn(u: Dictionary) -> void:
 func _tap(u: Dictionary, p: Vector2i) -> void:
 	var card: String = sel_card if sel_card != "" else ("" if u.acted else u.cards[0])
 	var t = at(p)
-	if not u.acted and card != "" and card_ok(u, card) and t != null and t.side != u.side and p in targets(u, card, u.pos):
+	if not u.acted and card != "" and card_ok(u, card) and t != null and (t.side == u.side) == MAPS.CARDS[card].get("ally", false) and p in targets(u, card, u.pos):
 		if pend == p:
 			pend = null
 			sel_card = ""
@@ -1087,8 +1114,12 @@ func _refresh(u: Dictionary) -> void:
 		var t = at(pend)
 		var o := odds(u, t, card, u.pos)
 		var c: Dictionary = MAPS.CARDS[card]
-		var die: Array = c.get("die", u.die)
+		var die: Array = u.get("card_die", {}).get(c.get("id", ""), c.get("die", u.die))
 		var txt := "[b]%s[/b] at %s: [color=#f3d27a]%d%%[/color] to hit, %s" % [c.name, t.name, int(round(o * 100)), _die_txt(die, c.get("twice", false))]
+		if c.get("heal", false):
+			txt = "[b]%s[/b] on %s: [color=#8fd0a0]%s back[/color]" % [c.name, "yourself" if t == u else t.name, _die_txt(die, false).replace(" damage", " HP")]
+		elif c.get("sure", false):
+			txt = "[b]%s[/b] at %s: never misses, %s" % [c.name, t.name, _die_txt(die, false)]
 		var ms := mods(u, t, u.pos)
 		if is_charge(u, t, c):
 			ms.append(["charge, +2 damage", 0])
@@ -1099,7 +1130,7 @@ func _refresh(u: Dictionary) -> void:
 	elif sel_card != "":
 		ui.info("[b]%s[/b]: %s" % [MAPS.CARDS[sel_card].name, MAPS.CARDS[sel_card].text])
 	elif not u.moved and not u.acted:
-		ui.info("Move %s (gold squares) or play a card. Tap a red target once to see the odds, again to strike." % ("yourself" if u.id == "you" else u.name))
+		ui.info("Drag %s to a gold square (or tap one), or play a card. Tap a red target once to see the odds, again to strike." % ("your piece" if u.id == "you" else u.name))
 	elif not u.acted:
 		ui.info("Play a card, or end the turn.")
 	else:
@@ -1164,6 +1195,10 @@ func lunge(u: Dictionary, p: Vector2i) -> void:
 func act(u: Dictionary, k: String, t: Dictionary) -> void:
 	var c: Dictionary = MAPS.CARDS[k]
 	u.res -= c.get("cost", 0)
+	if c.get("breath", 0) > 0:
+		u.br = max(0, u.get("br", 0) - c.breath)
+		if u.id == "you" and main.get("voice") is Dictionary and not main.voice.is_empty():
+			main.voice.br = u.br
 	u.acted = true
 	_face(u, dir_to(u.pos, t.pos))
 	if c.get("ranged", false):
@@ -1184,17 +1219,35 @@ func _shot(u: Dictionary, t: Dictionary) -> void:
 	b.queue_free()
 
 func hit(a: Dictionary, t: Dictionary, c: Dictionary) -> void:
+	var cid: String = c.get("id", "")
+	var die0: Array = a.get("card_die", {}).get(cid, c.get("die", a.die))
+	if c.get("heal", false):
+		var amt := roll(die0)
+		var was: int = t.hp
+		t.hp = min(t.max, t.hp + amt)
+		_hp_show(t)
+		_log("%s %s for %d (%s)" % [_verb(a, "mend"), "yourself" if t == a else t.name, t.hp - was, c.name])
+		_say(t, "+%d" % (t.hp - was), Color("8fe0a0"))
+		await wait(0.45)
+		return
+	if c.get("sure", false):
+		var sd := roll(die0)
+		_log("%s %s with a %s for %d" % [_verb(a, "hit"), t.name, c.name, sd])
+		last_from = a.pos
+		await hurt(t, sd, false)
+		return
 	var r := rng.randi_range(1, 20)
 	var m := 0
+	var hb: int = a.get("card_hit", {}).get(cid, a.hit)
 	for x in mods(a, t, a.pos):
 		m += x[1]
-	if r == 1 or (r != 20 and r + a.hit + m < t.ac):
-		_log("%s %s (d20 %d%+d vs AC %d)" % [_verb(a, "miss"), t.name, r, a.hit + m, t.ac])
+	if r == 1 or (r != 20 and r + hb + m < t.ac):
+		_log("%s %s (d20 %d%+d vs AC %d)" % [_verb(a, "miss"), t.name, r, hb + m, t.ac])
 		_say(t, "miss", Color("c0c8d0"))
 		await wait(0.45)
 		return
 	var crit := r == 20
-	var die: Array = c.get("die", a.die)
+	var die: Array = die0
 	var n: int = die[0] * (2 if crit else 1) * (2 if c.get("twice", false) else 1)
 	var dmg := roll([n, die[1], die[2]])
 	if level(a.pos) > level(t.pos):
@@ -1550,7 +1603,21 @@ func _unhandled_input(e: InputEvent) -> void:
 				press = true
 				dragging = false
 				drag_from = e.position
+				# press on the piece whose turn it is (before it has moved) and you drag the piece, not the view
+				var u0 = cur_unit
+				piece_drag = u0 != null and u0.alive and u0.side == "you" and not u0.moved and active == u0 and not over \
+					and _near_piece(u0, e.position)
+				drag_to = null
 			else:
+				if piece_drag:
+					piece_drag = false
+					var to = drag_to
+					_drag_show(null)
+					if dragging and to != null:
+						picked.emit({"type": "tile", "pos": to})
+						press = false
+						dragging = false
+						return
 				if press and not dragging and fingers.size() < 2:
 					var p = pick(e.position)
 					if p != null:
@@ -1560,11 +1627,93 @@ func _unhandled_input(e: InputEvent) -> void:
 	if e is InputEventMouseMotion and press and fingers.size() < 2:
 		if not dragging and e.position.distance_to(drag_from) > 14.0:
 			dragging = true
+		if dragging and piece_drag:
+			var p = _pick_square(e.position)
+			_drag_show(p if p != null and reach.has(p) and p != cur_unit.pos else null)
+			return
 		if dragging:
 			var r := Vector3(-e.relative.x, 0, -e.relative.y) * 0.025 * cam_zoom
 			cam_pan += r.rotated(Vector3.UP, cam_yaw)
 			cam_pan.x = clamp(cam_pan.x, -W * TS * 0.5, W * TS * 0.5)
 			cam_pan.z = clamp(cam_pan.z, -H * TS * 0.5, H * TS * 0.5)
+
+func _near_piece(u: Dictionary, sp: Vector2) -> bool:
+	var cam: Camera3D = world.cam
+	var wp: Vector3 = u.piv.global_position
+	return not cam.is_position_behind(wp) and cam.unproject_position(wp).distance_to(sp) < 56.0
+
+# The square under a screen point, ignoring the pieces standing on it (for dragging).
+func _pick_square(sp: Vector2):
+	var cam: Camera3D = world.cam
+	var o := cam.project_ray_origin(sp)
+	var n := cam.project_ray_normal(sp)
+	if abs(n.y) < 0.0001:
+		return null
+	var best = null
+	var bt := INF
+	for y in H:
+		for x in W:
+			var p := Vector2i(x, y)
+			if tile(p) == "#":
+				continue
+			var c := tile_pos(p)
+			var t := (c.y - o.y) / n.y
+			if t <= 0.0 or t >= bt:
+				continue
+			var hp := o + n * t
+			if abs(hp.x - c.x) <= TS * 0.5 and abs(hp.z - c.z) <= TS * 0.5:
+				bt = t
+				best = p
+	return best
+
+# While you drag your piece: a gold path from it to the square under your finger, with an arrowhead
+# on that square, and the square lit. Lift your finger to walk there; drag off the gold squares to cancel.
+func _drag_show(p) -> void:
+	if p == drag_to and drag_path != null:
+		return
+	drag_to = p
+	if drag_path != null:
+		drag_path.queue_free()
+		drag_path = null
+	if p == null or cur_unit == null:
+		return
+	drag_path = Node3D.new()
+	root.add_child(drag_path)
+	var path: Array = path_to(reach, p)
+	var mat := M.glow(Color("f3d27a"), 2.2)
+	for i in range(1, path.size()):
+		var a := tile_pos(path[i - 1]) + Vector3(0, 0.14, 0)
+		var b := tile_pos(path[i]) + Vector3(0, 0.14, 0)
+		var seg := MeshInstance3D.new()
+		var ln: float = a.distance_to(b)
+		if i == path.size() - 1:
+			ln -= 0.28  # leave room for the arrowhead
+		seg.mesh = M.box(0.12, 0.04, max(0.05, ln))
+		seg.material_override = mat
+		drag_path.add_child(seg)
+		var dir := (b - a).normalized()
+		seg.position = a + dir * ln * 0.5
+		seg.look_at(seg.position + dir, Vector3.UP)
+	var last: Vector3 = tile_pos(path[path.size() - 1]) + Vector3(0, 0.14, 0)
+	var prev: Vector3 = tile_pos(path[path.size() - 2]) + Vector3(0, 0.14, 0) if path.size() > 1 else last + Vector3(0, 0, 1)
+	var head := MeshInstance3D.new()
+	var pm := PrismMesh.new()
+	pm.size = Vector3(0.5, 0.42, 0.08)
+	head.mesh = pm
+	head.material_override = mat
+	drag_path.add_child(head)
+	var d2 := (last - prev).normalized()
+	head.position = last - d2 * 0.18 + Vector3(0, 0.04, 0)
+	head.rotation = Vector3(-PI * 0.5, atan2(-d2.x, -d2.z), 0)
+	# a ring on the square it will go to
+	var ring := MeshInstance3D.new()
+	var tm := TorusMesh.new()
+	tm.inner_radius = 0.34
+	tm.outer_radius = 0.42
+	ring.mesh = tm
+	ring.material_override = mat
+	ring.position = last + Vector3(0, -0.06, 0)
+	drag_path.add_child(ring)
 
 # The square under a screen point: pieces first (they stand up off the board), then square tops.
 func pick(sp: Vector2):

@@ -80,6 +80,7 @@ func _ready() -> void:
 			get_tree().reload_current_scene()
 
 var kith := {}   # the Kithcaller's beast for this fight, from the 2D game (see _from_2d)
+var voice := {}  # a Rootsinger's Breath and songs, from the 2D game (see _voice)
 var foes := {}   # the story fight's own foe, from the 2D game: {"unit": unit dict, "count": n, "boss": bool} (see _foes)
 var battle_key := ""
 var battle
@@ -183,12 +184,15 @@ func _from_2d(q: Dictionary) -> void:
 		await _kith(q, tier)
 	if q.has("fn"):
 		await _foes(q, tier)
+	if q.get("cast", "") == "1":
+		_voice(q)
 	world.player.visible = false
 	var res: Dictionary = await run_battle(board, hp, "Back to the story", tier)
 	var hpf: float = float(res.hp) / float(mx)
-	print("[from2d] ", res.result, " ", hpf)
+	print("[from2d] ", res.result, " ", hpf, (" br " + str(voice.br)) if not voice.is_empty() else "")
 	if OS.has_feature("web"):
-		JavaScriptBridge.eval("window.parent.postMessage({lor3d: 1, result: '%s', hpf: %f}, '*')" % [res.result, hpf], true)
+		var brs := (", br: %d" % int(voice.br)) if not voice.is_empty() else ""
+		JavaScriptBridge.eval("window.parent.postMessage({lor3d: 1, result: '%s', hpf: %f%s}, '*')" % [res.result, hpf, brs], true)
 	if autoplay and not OS.has_feature("web"):
 		get_tree().quit()
 
@@ -210,6 +214,16 @@ func _kith(q: Dictionary, tier: int) -> void:
 		img = Image.create(64, 64, false, Image.FORMAT_RGBA8)
 		img.fill(Color("3a3028"))
 	kith.tex = ImageTexture.create_from_image(img)
+
+# The Rootsinger (the 2D game's tenth calling): cast=1&br=&brmax=&pow=&tsatk=&tsd=1d8&tsr=7&sp=ts,lash,hum,...
+# Thorn Shot (no Breath, d20 + tsatk vs AC, tsd + 2 + pow) takes the sling's place; Briar Lash (2d4 + pow,
+# never misses, needs sight) and Mending Hum (2d4 + pow back) come along when the singer knows them.
+# The Breath left goes back to the story with the result.
+func _voice(q: Dictionary) -> void:
+	var dd: PackedStringArray = String(q.get("tsd", "1d8")).split("d")
+	voice = {"br": int(q.get("br", "0")), "brmax": max(1, int(q.get("brmax", q.get("br", "1")))), "pow": int(q.get("pow", "0")),
+		"tsatk": int(q.get("tsatk", "5")), "tsd": [int(dd[0]) if dd.size() == 2 else 1, int(dd[1]) if dd.size() == 2 else 8],
+		"sp": String(q.get("sp", "ts")).split(","), "aff": String(q.get("aff", ""))}
 
 # A painting from the 2D game's own folder (path as the 2D page has it, e.g. art/b_ID.webp).
 # Only on the web, where the 3D page sits at godot/play/ beside the game. null if it can't be had.
