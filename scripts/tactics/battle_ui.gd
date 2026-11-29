@@ -21,6 +21,10 @@ var ban_t: Label
 var ban_s: Label
 var key_panel: PanelContainer
 var bottom: PanelContainer
+var bottom_sc: ScrollContainer
+var bottom_v: VBoxContainer
+var top: PanelContainer
+var side: HBoxContainer
 var logs := []
 var circle: Shader
 
@@ -34,7 +38,8 @@ func _ready() -> void:
 	circle = Shader.new()
 	circle.code = "shader_type canvas_item;\nuniform vec4 ring : source_color = vec4(1.0);\nvoid fragment(){ vec2 p = UV*2.0-1.0; float r = length(p); if (r > 1.0) discard; vec4 c = texture(TEXTURE, UV); if (r > 0.86) c = ring; COLOR = c; }"
 	# the turn bar
-	var top := PanelContainer.new()
+	top = PanelContainer.new()
+	top.clip_contents = true
 	top.set_anchors_preset(Control.PRESET_TOP_WIDE)
 	top.offset_left = 8
 	top.offset_right = -8
@@ -60,9 +65,16 @@ func _ready() -> void:
 	bottom.offset_bottom = -8
 	bottom.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	root.add_child(bottom)
+	# (it scrolls once it would cover more than half the screen, so at the largest text size
+	# nothing in it is pushed off the top or under the side buttons)
+	bottom_sc = ScrollContainer.new()
+	bottom_sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	bottom.add_child(bottom_sc)
 	var bv := VBoxContainer.new()
 	bv.add_theme_constant_override("separation", 6)
-	bottom.add_child(bv)
+	bv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bottom_sc.add_child(bv)
+	bottom_v = bv
 	var hb := HBoxContainer.new()
 	bv.add_child(hb)
 	who_lbl = Label.new()
@@ -85,11 +97,12 @@ func _ready() -> void:
 	info_lbl.scroll_active = false
 	info_lbl.add_theme_font_size_override("normal_font_size", 16)
 	info_lbl.add_theme_font_size_override("bold_font_size", 16)
-	bv.add_child(info_lbl)
 	cards_box = HFlowContainer.new()
 	cards_box.add_theme_constant_override("h_separation", 6)
 	cards_box.add_theme_constant_override("v_separation", 6)
+	# the commands come before the notes, so they stay in sight when the panel has to scroll
 	bv.add_child(cards_box)
+	bv.add_child(info_lbl)
 	log_lbl = RichTextLabel.new()
 	log_lbl.bbcode_enabled = true
 	log_lbl.fit_content = true
@@ -98,19 +111,18 @@ func _ready() -> void:
 	log_lbl.add_theme_color_override("default_color", Color("a9b8c8"))
 	bv.add_child(log_lbl)
 	# camera turns and the ground key, small, at the right edge
-	var side := VBoxContainer.new()
-	# (top right, under the turn bar, so the column never lands on the bottom panel)
+	# (one row at the top right, just under the turn bar, so it never lands on the bottom panel)
+	side = HBoxContainer.new()
 	side.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	side.offset_top = 96
+	side.offset_top = 84
 	side.offset_right = -8
-	side.offset_left = -64
 	side.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	side.add_theme_constant_override("separation", 6)
+	side.add_theme_constant_override("separation", 4)
 	root.add_child(side)
 	for b in [["+", "in"], ["−", "out"], ["Me", "me"], ["Turn", "turn"], ["Key", "key"]]:
 		var btn := Button.new()
 		btn.text = b[0]
-		btn.custom_minimum_size = Vector2(56, 40)
+		btn.custom_minimum_size = Vector2(48, 38)
 		btn.add_theme_font_size_override("font_size", 14)
 		btn.pressed.connect(_side.bind(b[1]))
 		side.add_child(btn)
@@ -141,6 +153,27 @@ func _ready() -> void:
 	ban.add_child(ban_s)
 
 var battle
+
+# Keeps the panels on the screen whatever its size or the text size: the side row sits under the
+# turn bar, and the bottom panel stops growing at about half the screen and scrolls instead.
+func _process(_d: float) -> void:
+	if bottom_sc == null:
+		return
+	# rows with nothing in them take no room
+	who_lbl.get_parent().visible = who_lbl.text != ""
+	info_lbl.visible = info_lbl.text != ""
+	prompt_box.visible = prompt_box.get_child_count() > 0
+	cards_box.visible = cards_box.get_child_count() > 0
+	var want: float = bottom_v.get_combined_minimum_size().y
+	var cap: float = max(160.0, root.size.y * 0.5)
+	var h: float = min(want, cap)
+	if abs(bottom_sc.custom_minimum_size.y - h) > 0.5:
+		bottom_sc.custom_minimum_size.y = h
+	var bh: float = bottom.get_combined_minimum_size().y
+	if abs(bottom.offset_bottom - bottom.offset_top - bh) > 0.5:
+		bottom.offset_top = bottom.offset_bottom - bh
+	side.offset_top = top.size.y + 12
+	side.offset_left = -8 - side.get_combined_minimum_size().x
 
 func _side(k: String) -> void:
 	if k == "turn":
@@ -194,9 +227,9 @@ func banner(t: String, s: String) -> void:
 	ban.reset_size()
 	ban.position = (root.size - ban.size) * 0.5 - Vector2(0, root.size.y * 0.12)
 	var tw := create_tween()
-	tw.tween_property(ban, "modulate:a", 1.0, 0.25)
-	tw.tween_interval(1.4 if s == "" else 2.4)
-	tw.tween_property(ban, "modulate:a", 0.0, 0.5)
+	tw.tween_property(ban, "modulate:a", 1.0, 0.15)
+	tw.tween_interval(0.8 if s == "" else 1.6)
+	tw.tween_property(ban, "modulate:a", 0.0, 0.3)
 
 func _art(u: Dictionary) -> Texture2D:
 	return u.mat.get_shader_parameter("art")
@@ -205,7 +238,9 @@ func order(list: Array, b) -> void:
 	battle = b
 	for c in bar.get_children():
 		c.queue_free()
-	for i in list.size():
+	# only as many faces as fit across the bar
+	var room: int = max(3, int((root.size.x - 40 - 44) / 40.0) + 1)
+	for i in min(list.size(), room):
 		var u: Dictionary = list[i]
 		var tr := TextureRect.new()
 		tr.texture = _art(u)
@@ -229,9 +264,9 @@ func prompt(list: Array, b) -> void:
 		c.queue_free()
 	for f in list:
 		var btn := Button.new()
-		btn.text = "%s %s (%d HP)   ·   %d%% to hit" % [f.card, f.name if f.named else "the " + f.name, f.hp, int(round(f.odds * 100))]
-		btn.custom_minimum_size = Vector2(0, 54)
-		btn.add_theme_font_size_override("font_size", 19)
+		btn.text = "%s %s (%d HP) · %d%%" % [f.card, f.name if f.named else "the " + f.name, f.hp, int(round(f.odds * 100))]
+		btn.custom_minimum_size = Vector2(0, 50)
+		btn.add_theme_font_size_override("font_size", 17)
 		btn.clip_text = true
 		btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		btn.add_theme_color_override("font_color", Color("1d1408"))

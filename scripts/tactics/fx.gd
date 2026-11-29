@@ -264,7 +264,7 @@ func struck(t: Dictionary, from: Vector2i, dmg: int, crit: bool) -> void:
 			ripple(b.tile_pos(t.pos) + Vector3(0, 0.05, 0), 1.6)
 	if crit:
 		_play("ring", -8.0, 1.0)
-		push_in(t.node.position, 0.9)
+		push_in(t.node.position, 0.45)
 
 func toppled(u: Dictionary, from: Vector2i) -> void:
 	var away := Vector3(u.pos.x - from.x, 0, u.pos.y - from.y)
@@ -359,11 +359,11 @@ func push_in(at: Vector3, hold: float) -> void:
 	var z0: float = b.cam_zoom
 	var f0: Vector3 = b.cam_focus
 	var tw := create_tween()
-	tw.tween_property(b, "cam_zoom", z0 * 0.62, 0.25).set_trans(Tween.TRANS_SINE)
-	tw.parallel().tween_property(b, "cam_focus", f0.lerp(Vector3(at.x, 0, at.z), 0.6), 0.25)
+	tw.tween_property(b, "cam_zoom", z0 * 0.62, 0.18).set_trans(Tween.TRANS_SINE)
+	tw.parallel().tween_property(b, "cam_focus", f0.lerp(Vector3(at.x, 0, at.z), 0.6), 0.18)
 	tw.tween_interval(hold)
-	tw.tween_property(b, "cam_zoom", z0, 0.45).set_trans(Tween.TRANS_SINE)
-	tw.parallel().tween_property(b, "cam_focus", f0, 0.45)
+	tw.tween_property(b, "cam_zoom", z0, 0.3).set_trans(Tween.TRANS_SINE)
+	tw.parallel().tween_property(b, "cam_focus", f0, 0.3)
 
 func slow(factor: float, secs: float) -> void:
 	if b.fast and b.auto:
@@ -374,9 +374,9 @@ func slow(factor: float, secs: float) -> void:
 	Engine.time_scale = base
 
 func final_blow(at: Vector3) -> void:
-	push_in(at, 1.4)
+	push_in(at, 0.7)
 	_play("ring", -6.0, 0.75)
-	await slow(0.3, 1.1)
+	await slow(0.45, 0.55)
 
 # a boss board: the camera takes one slow turn round the table before the fight
 func sweep() -> void:
@@ -385,8 +385,8 @@ func sweep() -> void:
 	var z0: float = b.cam_zoom
 	b.cam_zoom = z0 * 0.8
 	var tw := create_tween()
-	tw.tween_method(func(v: float): b.cam_spin = v, -TAU, 0.0, 2.6).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	tw.parallel().tween_property(b, "cam_zoom", z0, 2.6)
+	tw.tween_method(func(v: float): b.cam_spin = v, -TAU, 0.0, 1.5).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	tw.parallel().tween_property(b, "cam_zoom", z0, 1.5)
 	await tw.finished
 
 # ---------------------------------------------------------------- sound

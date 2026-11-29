@@ -208,15 +208,26 @@ func build() -> void:
 				spawn(u[0], Vector2i(u[1], u[2]))
 		for i in min(int(story_foes.count), slots.size()):
 			spawn("story_foe", slots[i], story_foes.unit.duplicate())
-	# the Kithcaller's beast, sent over from the 2D game, takes the square beside you
+	# the Kithcaller's beast and your company, sent over from the 2D game, take the squares beside you
+	var extra := []
 	if main.get("kith") is Dictionary and not main.kith.is_empty():
-		var you = me()
-		if you != null:
-			for dd in [Vector2i(-1, 0), Vector2i(1, 0), Vector2i(0, 1), Vector2i(0, -1), Vector2i(-1, 1), Vector2i(1, 1), Vector2i(-1, -1), Vector2i(1, -1)]:
-				var q: Vector2i = you.pos + dd
+		extra.append(["kith", main.kith])
+	if main.get("company") is Array:
+		for i in main.company.size():
+			extra.append(["co%d" % i, main.company[i]])
+	var you = me()
+	if you != null:
+		for e in extra:
+			var near := []
+			for r in [1, 2]:
+				for dy in range(-r, r + 1):
+					for dx in range(-r, r + 1):
+						if max(abs(dx), abs(dy)) == r:
+							near.append(you.pos + Vector2i(dx, dy))
+			for q in near:
 				var tq = tile(q)
-				if tq != null and tq != "#" and tq != "w" and at(q) == null and abs(level(q) - level(you.pos)) <= 1:
-					spawn("kith", q, main.kith)
+				if tq != null and tq != "#" and tq != "w" and tq != "~" and at(q) == null and abs(level(q) - level(you.pos)) <= 1:
+					spawn(e[0], q, e[1])
 					break
 	# a warm lamp over the table and a cool fill, so the board and its pieces read
 	var key := SpotLight3D.new()
@@ -900,6 +911,11 @@ func mods(a: Dictionary, t: Dictionary, from: Vector2i) -> Array:
 		m.append(["stuck fast", -3])
 	if tt == "~":
 		m.append(["it's stuck", 3])
+	# flanking (as on the 2D maps): a friend of yours on the far side of the foe you're striking, +2
+	if a.side == "you" and t.side != "you" and max(abs(t.pos.x - from.x), abs(t.pos.y - from.y)) == 1:
+		var fl = at(t.pos * 2 - from)
+		if fl != null and fl != a and fl.alive and fl.side == "you":
+			m.append(["flanked", 2])
 	var sd := side_of(from, t)
 	if sd == "side":
 		m.append(["from the side", 2])
@@ -1125,7 +1141,7 @@ func _refresh(u: Dictionary) -> void:
 			ms.append(["charge, +2 damage", 0])
 		if not ms.is_empty():
 			txt += "\n" + ", ".join(ms.map(func(x): return x[0] + ("" if x[1] == 0 else " %+d" % x[1])))
-		txt += "\n[color=#a9b8c8]Tap it again to strike.[/color]"
+		txt += "\n[color=#a9b8c8]Tap it again to %s.[/color]" % ("mend" if c.get("heal", false) else "strike")
 		ui.info(txt)
 	elif sel_card != "":
 		ui.info("[b]%s[/b]: %s" % [MAPS.CARDS[sel_card].name, MAPS.CARDS[sel_card].text])
@@ -1167,7 +1183,7 @@ func move_along(u: Dictionary, path: Array) -> void:
 		_face(u, d)
 		u.mv0.append({"d": d, "t": tile(b)})
 		var tw := create_tween()
-		var tt: float = (0.1 if fast else 0.2) * max(1, dist(a, b))
+		var tt: float = (0.1 if fast else 0.14) * max(1, dist(a, b))
 		if abs(top_y(a) - top_y(b)) > 0.2:
 			var mid := (tile_pos(a) + tile_pos(b)) * 0.5 + Vector3(0, 0.5, 0)
 			tw.tween_property(u.node, "position", mid, tt * 0.6).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
@@ -1409,6 +1425,8 @@ func plan(u: Dictionary) -> Dictionary:
 				var t = at(q)
 				var sc: float = odds(u, t, k, p) * av + (8.0 if av >= t.hp else 0.0) + (2.0 if t.id == "you" else 0.0) \
 					+ (3.0 if t.kind == "cap" else 0.0) - c.get("cost", 0) * 1.5 + (1.5 if c.get("stun", false) else 0.0)
+				if c.get("heal", false):
+					sc = min(av, t.max - t.hp) * (1.4 if t.id == "you" else 1.0) - c.get("breath", 0) * 0.5
 				sc -= sink + (0.0 if p != u.pos else -0.3)
 				sc += 0.3 * level(p)
 				if u.caster and c.get("ranged", false):
@@ -1752,8 +1770,10 @@ func _exit_tree() -> void:
 	if fx != null and is_instance_valid(fx):
 		fx.queue_free()
 
+# Every pause on the board runs at PACE (Adrian, 29 Nov 2026: "reduce the time of the animations").
+const PACE := 0.6
 func wait(t: float) -> void:
-	await get_tree().create_timer(t).timeout
+	await get_tree().create_timer(t * PACE).timeout
 
 func _verb(u: Dictionary, v: String) -> String:
 	return u.name + " " + (v if u.name == "You" else v + ("es" if v.ends_with("s") or v.ends_with("h") else "s"))

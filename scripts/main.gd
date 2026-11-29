@@ -81,6 +81,8 @@ func _ready() -> void:
 
 var kith := {}   # the Kithcaller's beast for this fight, from the 2D game (see _from_2d)
 var voice := {}  # a Rootsinger's Breath and songs, from the 2D game (see _voice)
+var company := []  # your company from the 2D game (Tyra, the sellswords...): unit dicts (see _company)
+var text_scale := 1.0  # the 2D game's text size (ts=s|m|l|xl), so the board's writing matches it
 var foes := {}   # the story fight's own foe, from the 2D game: {"unit": unit dict, "count": n, "boss": bool} (see _foes)
 var battle_key := ""
 var battle
@@ -175,6 +177,8 @@ func _from_2d(q: Dictionary) -> void:
 		board = boards[clampi(int(q.get("f", "0")), 0, boards.size() - 1)]
 	if q.has("pr"):
 		story.S["pr"] = q.pr
+	text_scale = {"s": 0.94, "l": 1.125, "xl": 1.25}.get(String(q.get("ts", "m")), 1.0)
+	_fit()
 	if q.get("auto", "") == "1":
 		autoplay = true  # for the 2D game's tests
 	var tier: int = max(0, DG.ORDER.find(key))
@@ -182,6 +186,8 @@ func _from_2d(q: Dictionary) -> void:
 	var hp: int = clampi(int(round(float(q.get("hpf", "1")) * mx)), 1, mx)
 	if q.has("kith"):
 		await _kith(q, tier)
+	if q.has("co1"):
+		await _company(q, tier)
 	if q.has("fn"):
 		await _foes(q, tier)
 	if q.get("cast", "") == "1":
@@ -195,6 +201,45 @@ func _from_2d(q: Dictionary) -> void:
 		JavaScriptBridge.eval("window.parent.postMessage({lor3d: 1, result: '%s', hpf: %f%s}, '*')" % [res.result, hpf, brs], true)
 	if autoplay and not OS.has_feature("web"):
 		get_tree().quit()
+
+# Your company walks onto the board with you: co1=ID&co1n=Name&co1p=art path (up to three). Each is your
+# piece to move and play, as Burr is. The roles follow the 2D company: Odran holds a shield (AC 15), Wenna
+# shoots a crossbow, Mother Caddock patches wounds, and the rest fight with a blade and a shove.
+func _company(q: Dictionary, tier: int) -> void:
+	company = []
+	for i in range(1, 4):
+		var id := String(q.get("co%d" % i, ""))
+		if id == "":
+			continue
+		var mx: int = 13 + tier
+		var u := {"name": String(q.get("co%dn" % i, id)), "side": "you", "kind": "co", "hp": mx, "max": mx, "hit": 5 + tier / 5,
+			"ac": 13, "die": [1, 8, tier / 4], "spd": 10, "mv": 4, "cards": ["strike", "shove"],
+			"art": "res://art/pieces/tok_burr.webp", "tex": null, "named": true}
+		match id:
+			"odran":
+				u.ac = 15
+				u.hp = mx + 4
+				u.max = mx + 4
+				u.mv = 3
+			"wenna":
+				u.cards = ["strike", "bolt"]
+				u.die = [1, 6, tier / 4]
+			"caddock":
+				u.cards = ["strike", "patch"]
+				u.die = [1, 6, tier / 4]
+			"tyra":
+				u.spd = 12
+				u.cards = ["strike", "heavy", "shove"]
+		var img = await _art_2d(String(q.get("co%dp" % i, "")))
+		if img != null and img.get_width() != img.get_height():
+			# a portrait is taller than wide: keep the square with the face in it, so the round frames fit
+			var sq: int = min(img.get_width(), img.get_height())
+			img = img.get_region(Rect2i((img.get_width() - sq) / 2, 0, sq, sq))
+		if img == null:
+			img = Image.new()
+			img.load_svg_from_string(FACES.SVG.person, 1.0)
+		u.tex = ImageTexture.create_from_image(img)
+		company.append(u)
 
 # The Kithcaller's beast fights beside you: kith=ID&kn=Name&khf=HP share&kac=&katk=&kd=NdS.
 # Its painting comes from the 2D game's art folder (../../art/b_ID.webp) when there is one.
@@ -350,7 +395,7 @@ func _fit() -> void:
 		return
 	var dpr := DisplayServer.screen_get_scale()
 	var f: float = max(min(ws.x / 520.0, ws.y / 760.0), dpr)
-	f = clamp(f, 0.75, 4.0)
+	f = clamp(f * text_scale, 0.75, 4.0)
 	win.content_scale_size = Vector2i(int(ws.x / f), int(ws.y / f))
 	if ui:
 		ui.layout(Vector2(ws.x / f, ws.y / f))
