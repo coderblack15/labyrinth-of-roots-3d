@@ -68,10 +68,12 @@ func _ready() -> void:
 	if q.has("d"):
 		await _from_2d(q)
 	elif dungeon != "":
+		_web_ready.call_deferred()
 		await _explore(dungeon)
 	elif battle_key != "":
 		await _battle()
 	else:
+		_web_ready.call_deferred()
 		var pick: String = await ui.start_menu()
 		if pick == "story":
 			story.run()
@@ -97,6 +99,11 @@ func _battle() -> void:
 
 # One fight on the tactics board: build it, play it, show the result, clear it away.
 # hp: your HP going in (0 = full). Returns {"result", "hp"}.
+# The loading screen (web/shell.html) stays up until the first board or menu is drawn.
+func _web_ready() -> void:
+	if OS.has_feature("web"):
+		JavaScriptBridge.eval("window.lorReady && window.lorReady()", true)
+
 func run_battle(key: String, hp := 0, after := "Continue", tier := 0) -> Dictionary:
 	battle = preload("res://scripts/tactics/battle.gd").new()
 	battle.name = "Battle"
@@ -119,6 +126,7 @@ func run_battle(key: String, hp := 0, after := "Continue", tier := 0) -> Diction
 	battle.ui = bui
 	battle.build()
 	await get_tree().process_frame
+	_web_ready()
 	ui.fade_in(0.8)
 	var r: String = await battle.run()
 	bui.result(r, battle, after)

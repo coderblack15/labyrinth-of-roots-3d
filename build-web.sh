@@ -5,6 +5,7 @@
 set -e
 cd "$(dirname "$0")"
 GODOT="${GODOT:-godot}"
+python3 web/make-shell.py
 rm -f play/index.* play/*.wasm play/*.pck play/*.js play/*.png
 "$GODOT" --headless --path . --export-release "Web" play/index.html
 touch play/.gdignore
