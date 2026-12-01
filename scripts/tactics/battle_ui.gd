@@ -294,11 +294,19 @@ func panel(u, b) -> void:
 	var res: String = "[color=#f3d27a]%s[/color][color=#5a4a30]%s[/color]" % ["•".repeat(u.res), "•".repeat(3 - u.res)]
 	var br := "" if not u.has("br") else " · [color=#8fd0a0]Breath %d/%d[/color]" % [u.br, u.brmax]
 	stat_lbl.text = "  HP %d/%d · AC %d · Res %s%s%s" % [u.hp, u.max, u.ac, res, br, "" if not u.moved else " · moved"]
-	for k in u.cards:
+	# Waspstill: your demolitions sit behind one button, so the row stays short on a phone
+	var kit: Array = u.cards.filter(func(k): return b.is_kit(k) and not MAPS.CARDS[k].get("ranged", false))
+	var shown: Array = u.cards.filter(func(k): return not kit.has(k)) if not b.kit_open else kit
+	if b.kit_open and kit.is_empty():
+		b.kit_open = false
+		shown = u.cards
+	for k in shown:
 		var c: Dictionary = MAPS.CARDS[k]
 		var btn := Button.new()
 		var cost: int = c.get("cost", 0)
-		btn.text = c.name + ("" if cost == 0 else " " + "•".repeat(cost)) + ("" if c.get("breath", 0) == 0 else " (%d)" % c.breath)
+		btn.text = b.card_name(u, k) + ("" if cost == 0 else " " + "•".repeat(cost)) + ("" if c.get("breath", 0) == 0 else " (%d)" % c.breath)
+		if c.has("kit"):
+			btn.text += " ×%d" % b.kit_left(u, k)
 		btn.toggle_mode = true
 		btn.button_pressed = b.sel_card == k
 		btn.disabled = u.acted or not b.card_ok(u, k)
@@ -306,6 +314,13 @@ func panel(u, b) -> void:
 		btn.tooltip_text = c.text
 		btn.pressed.connect(func(): b.picked.emit({"type": "card", "card": k}))
 		cards_box.add_child(btn)
+	if not kit.is_empty():
+		var kb := Button.new()
+		kb.text = "Back" if b.kit_open else "Demolitions"
+		kb.custom_minimum_size = Vector2(0, 44)
+		kb.disabled = u.acted and not b.kit_open
+		kb.pressed.connect(func(): b.picked.emit({"type": "kit"}))
+		cards_box.add_child(kb)
 	if u.moved and not u.acted and b.undo_to != null:
 		var ub := Button.new()
 		ub.text = "Undo move"

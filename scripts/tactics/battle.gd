@@ -32,6 +32,7 @@ var L := []            # [y][x] level, 0 to 3
 var tile_nodes := {}
 var overlays := {}
 var ov_mats := {}
+var tmat := {}           # the board's stone, frame and dressing materials (see _make_tile)
 var units := []
 var active = null
 var auto := false
@@ -138,54 +139,10 @@ func build() -> void:
 	# the board's own slab, so the grid reads as a board laid in the cave
 	var slab := M.part(root, M.box(W * TS + 0.5, 0.3, H * TS + 0.5), side_m, Vector3(0, -0.16, 0))
 	slab.name = "Slab"
+	tmat = {"floor": floor_m, "side": side_m, "high": high_m, "root": root_m, "egg": egg_m, "lines": lines}
 	for y in H:
 		for x in W:
-			var p := Vector2i(x, y)
-			var k: String = G[y][x]
-			var top := top_y(p)
-			var c := tile_pos(p)
-			var t := Node3D.new()
-			t.position = Vector3(c.x, 0, c.z)
-			root.add_child(t)
-			tile_nodes[p] = t
-			if k == "#":
-				_tall(t, p)
-				continue
-			if k == "P":
-				_pillar(t, p)
-				continue
-			if level(p) > 0:
-				# a raised block of stone, its sides showing the climb
-				var hh := top + 0.3
-				M.part(t, M.box(TS * 0.99, hh, TS * 0.99), high_m, Vector3(0, top - hh * 0.5 - 0.005, 0))
-			if k == "=":
-				_steps(t, p, side_m)
-			var fm: Material = floor_m
-			if k == "~":
-				fm = M.mat(Color("2a2620"), 0.4)
-			elif k == "w":
-				fm = M.mat(Color("1a3a48"), 0.05, Color("2a6a88"), 0.3, 0.85, 0.2)
-			elif k == "i":
-				fm = M.mat(Color("1a2028"), 0.05, Color("3a5a7a"), 0.2, 1.0, 0.3)
-			elif k == "o":
-				fm = M.mat(Color("8a5a3a"), 0.8, Color("ff7a3a"), 0.4)
-			M.part(t, M.box(TS * 0.96, 0.04, TS * 0.96), fm, Vector3(0, top - 0.02, 0))
-			# the grid: a frame round every square, tinted for its ground
-			var gq := PlaneMesh.new()
-			gq.size = Vector2(TS, TS)
-			var lm := lines.duplicate() as StandardMaterial3D
-			lm.albedo_color = _kind_col(k if not (k == "." and level(p) > 0) else "h")
-			M.part(t, gq, lm, Vector3(0, top + 0.012, 0))
-			_dress(t, k, top, root_m, egg_m)
-			_greenery(t, p, k, top)
-			var ov := MeshInstance3D.new()
-			var om := PlaneMesh.new()
-			om.size = Vector2(TS * 0.86, TS * 0.86)  # leave a dark seam so each square reads on its own
-			ov.mesh = om
-			ov.position = Vector3(0, top + 0.035, 0)
-			ov.visible = false
-			t.add_child(ov)
-			overlays[p] = ov
+			_make_tile(Vector2i(x, y))
 	for y in H:
 		for x in W:
 			if G[y][x] in ["P", "#"]:
@@ -253,6 +210,69 @@ func build() -> void:
 	if closeup != "":
 		_focus_on(Vector2i.ZERO)
 	_place_cam(true)
+
+# One square of the board: its stone, grid frame, dressing and growth, and its highlight.
+# Called again for a square the demolitions change (a cleared bush, a fallen pillar).
+func _make_tile(p: Vector2i) -> void:
+	var floor_m: Material = tmat.floor
+	var side_m: Material = tmat.side
+	var high_m: Material = tmat.high
+	var root_m: Material = tmat.root
+	var egg_m: Array = tmat.egg
+	var lines: Material = tmat.lines
+	var k: String = G[p.y][p.x]
+	var top := top_y(p)
+	var c := tile_pos(p)
+	var t := Node3D.new()
+	t.position = Vector3(c.x, 0, c.z)
+	root.add_child(t)
+	tile_nodes[p] = t
+	if k == "#" or k == "P":
+		var hi: float = _tall(t, p) if k == "#" else level(p) * LV + 0.34
+		if k == "P":
+			_pillar(t, p)
+		# a highlight for the demolitions to aim at: round the pillar's foot, on top of the rock
+		var ov0 := MeshInstance3D.new()
+		var om0 := PlaneMesh.new()
+		om0.size = Vector2(TS * 0.98, TS * 0.98)
+		ov0.mesh = om0
+		ov0.position = Vector3(0, hi + 0.04, 0)
+		ov0.visible = false
+		t.add_child(ov0)
+		overlays[p] = ov0
+		return
+	if level(p) > 0:
+		# a raised block of stone, its sides showing the climb
+		var hh := top + 0.3
+		M.part(t, M.box(TS * 0.99, hh, TS * 0.99), high_m, Vector3(0, top - hh * 0.5 - 0.005, 0))
+	if k == "=":
+		_steps(t, p, side_m)
+	var fm: Material = floor_m
+	if k == "~":
+		fm = M.mat(Color("2a2620"), 0.4)
+	elif k == "w":
+		fm = M.mat(Color("1a3a48"), 0.05, Color("2a6a88"), 0.3, 0.85, 0.2)
+	elif k == "i":
+		fm = M.mat(Color("1a2028"), 0.05, Color("3a5a7a"), 0.2, 1.0, 0.3)
+	elif k == "o":
+		fm = M.mat(Color("8a5a3a"), 0.8, Color("ff7a3a"), 0.4)
+	M.part(t, M.box(TS * 0.96, 0.04, TS * 0.96), fm, Vector3(0, top - 0.02, 0))
+	# the grid: a frame round every square, tinted for its ground
+	var gq := PlaneMesh.new()
+	gq.size = Vector2(TS, TS)
+	var lm := lines.duplicate() as StandardMaterial3D
+	lm.albedo_color = _kind_col(k if not (k == "." and level(p) > 0) else "h")
+	M.part(t, gq, lm, Vector3(0, top + 0.012, 0))
+	_dress(t, k, top, root_m, egg_m)
+	_greenery(t, p, k, top)
+	var ov := MeshInstance3D.new()
+	var om := PlaneMesh.new()
+	om.size = Vector2(TS * 0.86, TS * 0.86)  # leave a dark seam so each square reads on its own
+	ov.mesh = om
+	ov.position = Vector3(0, top + 0.035, 0)
+	ov.visible = false
+	t.add_child(ov)
+	overlays[p] = ov
 
 func _kind_col(k: String) -> Color:
 	match k:
@@ -333,11 +353,12 @@ func _steps(t: Node3D, p: Vector2i, m: Material) -> void:
 		t.add_child(piv)
 		M.part(piv, M.box(TS * 0.9, LV * f, TS * 0.22), m, Vector3(0, top + LV * f * 0.5, -TS * (0.06 + i * 0.16)))
 
-func _tall(t: Node3D, p: Vector2i) -> void:
+func _tall(t: Node3D, p: Vector2i) -> float:
 	var m := _stone("caverock", Color("5a524a"), 0.35)
 	var hgt := 2.4 + rng.randf() * 1.2
 	M.part(t, M.box(TS * 0.98, hgt, TS * 0.98), m, Vector3(0, hgt * 0.5, 0), Vector3(0, rng.randf_range(-5, 5), 0))
 	M.part(t, M.sph(TS * 0.55, 8), m, Vector3(rng.randf_range(-0.1, 0.1), hgt, 0), Vector3.ZERO, Vector3(1, 0.5, 1))
+	return hgt + TS * 0.27
 
 # What grows on the board: kept low, so it never hides a piece or the ground's colour.
 var plant_m := {}
@@ -597,7 +618,8 @@ func _void_stage() -> void:
 
 func _make_ov_mats() -> void:
 	var cols := {"move": Color(0.95, 0.78, 0.3, 0.5), "target": Color(1.0, 0.3, 0.25, 0.55), "ally": Color(0.4, 0.9, 0.5, 0.5),
-		"focus": Color(1.0, 0.95, 0.7, 0.6), "face": Color(0.5, 0.8, 1.0, 0.6), "pend": Color(1.0, 0.1, 0.05, 0.8)}
+		"focus": Color(1.0, 0.95, 0.7, 0.6), "face": Color(0.5, 0.8, 1.0, 0.6), "pend": Color(1.0, 0.1, 0.05, 0.8),
+		"blast": Color(1.0, 0.55, 0.15, 0.6), "place": Color(0.45, 0.85, 0.8, 0.55)}
 	for k in cols:
 		var m := StandardMaterial3D.new()
 		m.albedo_color = cols[k]
@@ -665,6 +687,7 @@ func spawn(id: String, p: Vector2i, given := {}) -> Dictionary:
 			u.cards = cs
 			u.card_die = {"thorn": [v.tsd[0], v.tsd[1], 2 + v.pow], "briar": [2, 4, v.pow], "hum": [2, 4, v.pow]}
 			u.card_hit = {"thorn": v.tsatk}
+		_kit_give(u)
 	var n := Node3D.new()
 	n.position = tile_pos(p)
 	root.add_child(n)
@@ -877,6 +900,8 @@ func side_of(from: Vector2i, t: Dictionary) -> String:
 
 func card_ok(u: Dictionary, k: String) -> bool:
 	var c: Dictionary = MAPS.CARDS[k]
+	if c.has("kit") and not _kit_ok(u, k):
+		return false
 	return c.get("cost", 0) <= u.res and c.get("breath", 0) <= u.get("br", 0)
 
 func in_range(u: Dictionary, c: Dictionary, p: Vector2i, from: Vector2i) -> bool:
@@ -886,6 +911,8 @@ func in_range(u: Dictionary, c: Dictionary, p: Vector2i, from: Vector2i) -> bool
 func targets(u: Dictionary, k: String, from: Vector2i) -> Array:
 	var c: Dictionary = MAPS.CARDS[k]
 	var out := []
+	if c.get("sq", false):
+		return out  # aimed at a square: see sq_targets
 	if c.get("ally", false):
 		for t in living():
 			if t.side == u.side and (t.hp < t.max or not c.get("heal", false)) and in_range(u, c, t.pos, from) and (c.get("max", 0) < 2 or los(from, t.pos) or t == u):
@@ -910,6 +937,8 @@ func mods(a: Dictionary, t: Dictionary, from: Vector2i) -> Array:
 		m.append(["in cover", -1])
 	if ta == "~":
 		m.append(["stuck fast", -3])
+	if a.get("blind", false):
+		m.append(["smoke in its eyes", -2])
 	if tt == "~":
 		m.append(["it's stuck", 3])
 	# flanking (as on the 2D maps): a friend of yours on the far side of the foe you're striking, +2
@@ -969,6 +998,12 @@ func run() -> String:
 		u.res = min(3, u.res + 1)
 		_active_glow()
 		ui.order(preview(10), self)
+		if not u.get("dots", []).is_empty():
+			await _dots(u)
+			check_end()
+			if not u.alive or over:
+				u.ct = 0.0
+				continue
 		if u.stun > 0:
 			u.stun = 0
 			_say(u, "reeling")
@@ -1024,6 +1059,7 @@ func preview(n: int) -> Array:
 
 # ---------------------------------------------------------------- your turn
 func player_turn(u: Dictionary) -> void:
+	kit_open = false
 	sel_card = ""
 	pend = null
 	undo_to = null
@@ -1053,6 +1089,10 @@ func player_turn(u: Dictionary) -> void:
 		elif ev.type == "card":
 			sel_card = "" if sel_card == ev.card else ev.card
 			pend = null
+		elif ev.type == "kit":
+			kit_open = not kit_open
+			sel_card = ""
+			pend = null
 		elif ev.type == "auto" and not u.acted:
 			# the strike prompt: one tap, the piece's own weapon, at a foe right next to it
 			var t = at(ev.pos)
@@ -1074,6 +1114,16 @@ func player_turn(u: Dictionary) -> void:
 func _tap(u: Dictionary, p: Vector2i) -> void:
 	var card: String = sel_card if sel_card != "" else ("" if u.acted else u.cards[0])
 	var t = at(p)
+	if not u.acted and card != "" and MAPS.CARDS[card].get("sq", false) and card_ok(u, card) and p in sq_targets(u, card):
+		if pend == p:
+			pend = null
+			sel_card = ""
+			kit_open = false
+			await dm_use(u, card, p)
+			u.acted = true
+		else:
+			pend = p
+		return
 	if not u.acted and card != "" and card_ok(u, card) and t != null and (t.side == u.side) == MAPS.CARDS[card].get("ally", false) and p in targets(u, card, u.pos):
 		if pend == p:
 			pend = null
@@ -1095,7 +1145,7 @@ func _choose_face(u: Dictionary) -> void:
 	_auto_face(u)
 	for d in DIRS:
 		var n: Vector2i = u.pos + d
-		if overlays.has(n):
+		if overlays.has(n) and tile(n) != "#":
 			_ov(n, "face")
 	_ov(u.pos, "focus")
 	ui.facing(u, self)
@@ -1119,15 +1169,21 @@ func _refresh(u: Dictionary) -> void:
 		if p is Vector2i and p != u.pos:
 			_ov(p, "move")
 	var card: String = sel_card if sel_card != "" else ("" if u.acted else u.cards[0])
+	var sqc: bool = card != "" and MAPS.CARDS[card].get("sq", false)
 	if not u.acted and card != "" and card_ok(u, card):
 		for p in targets(u, card, u.pos):
 			_ov(p, "target")
+		if sqc:
+			for p in sq_targets(u, card):
+				_ov(p, "place" if MAPS.CARDS[card].get("place", "") != "" and _breakable(p) == "" else ("target" if at(p) != null else "blast"))
 	if pend != null:
 		_ov(pend, "pend")
 	_ov(u.pos, "focus")
 	ui.panel(u, self)
 	ui.prompt(_close_foes(u), self)
-	if pend != null:
+	if pend != null and sqc:
+		ui.info(_sq_txt(u, card, pend))
+	elif pend != null:
 		var t = at(pend)
 		var o := odds(u, t, card, u.pos)
 		var c: Dictionary = MAPS.CARDS[card]
@@ -1152,6 +1208,35 @@ func _refresh(u: Dictionary) -> void:
 		ui.info("Play a card, or end the turn.")
 	else:
 		ui.info("Move, or end the turn.")
+
+# What a demolitions card will do at square p, before the second tap.
+func _sq_txt(u: Dictionary, k: String, p: Vector2i) -> String:
+	var c: Dictionary = MAPS.CARDS[k]
+	var nm := card_name(u, k)
+	var t = at(p)
+	var br := _breakable(p)
+	var what := "this square"
+	if t != null:
+		what = t.name
+	elif br == "pillar":
+		what = "the pillar"
+	elif br != "":
+		what = "the " + {"c": "cover", "p": "broken pillar", "#": "rock"}.get(raw(p), "cover")
+	var txt := "[b]%s[/b] at %s." % [nm, what]
+	if c.get("place", "") == "calt":
+		txt += " A foe who steps here takes %s and stops." % _die_txt(c.die, false).replace(" damage", "")
+	elif c.get("place", "") == "mine" and br == "":
+		var ms := _mine_spec(u)
+		txt += " The first foe to step here takes %s." % _die_txt(ms.die, false).replace(" damage", "")
+	else:
+		var die: Array = c.get("die", _mine_spec(u).die)
+		if t != null:
+			txt += " It takes %s and can't be missed; anyone beside it takes half." % _die_txt(die, false)
+		if br == "pillar":
+			txt += " The pillar comes down: you pick which way, and it crushes the %d squares it lands on (4d10)." % FALL_LEN
+		elif br != "":
+			txt += " The square is cleared."
+	return txt + "\n[color=#a9b8c8]Tap it again to %s.[/color]" % ("set it" if c.get("place", "") != "" else "throw")
 
 # Foes right next to u that its own weapon (its first card) can hit now, best odds first:
 # these get the big strike buttons, so on a phone you don't have to tap the piece itself.
@@ -1193,6 +1278,13 @@ func move_along(u: Dictionary, path: Array) -> void:
 			tw.tween_property(u.node, "position", tile_pos(b), tt)
 		await tw.finished
 		fx.step(u, b)
+		if traps.has(b) and u.side != "you":
+			u.pos = b
+			if await _trap_step(u, b):
+				u.moved = true
+				if u.alive:
+					_focus_on(u.pos)
+				return
 	u.pos = path[-1]
 	u.moved = true
 	_log("%s to %s" % [_verb(u, "move"), u.pos])
@@ -1217,6 +1309,9 @@ func act(u: Dictionary, k: String, t: Dictionary) -> void:
 		if u.id == "you" and main.get("voice") is Dictionary and not main.voice.is_empty():
 			main.voice.br = u.br
 	u.acted = true
+	if c.get("kit", "") == "stone":
+		_used(u, "stone")
+		stone_n += 1
 	_face(u, dir_to(u.pos, t.pos))
 	if c.get("ranged", false):
 		await _shot(u, t)
@@ -1314,6 +1409,8 @@ func shove(a: Dictionary, t: Dictionary) -> void:
 			_say(t, "sinking")
 		else:
 			_log("%s is shoved back" % t.name)
+		if t.alive and traps.has(n):
+			await _trap_step(t, n)
 
 func hurt(u: Dictionary, d: int, crit := false) -> void:
 	if not u.alive:
@@ -1762,6 +1859,8 @@ func _snap(sp: Vector2, keys: Array, pieces := true):
 		if not (p is Vector2i):
 			continue
 		var c := tile_pos(p)
+		if tile(p) == "#" and overlays.has(p):
+			c = overlays[p].global_position  # a pillar's foot or a rock's top: where its highlight is
 		if cam.is_position_behind(c):
 			continue
 		var d := cam.unproject_position(c).distance_to(sp)
@@ -1838,3 +1937,380 @@ func _log(s: String) -> void:
 	if ui:
 		ui.log_line(s)
 	print(s)
+
+# ---------------------------------------------------------------- Waspstill: demolitions on the board
+# (Adrian, 1 Dec 2026: "You can also use explosives on the 3D maps as well, and place caltrops on the maps"
+# and "clear obstructions, bushes, rocks, even pillars, and cause the pillars to collapse on the target.
+# Be able to choose the direction where the pillar falls as well.") What you carry comes from the story
+# (main.demo_kit); what you use is counted in main.demo_kit.used and goes back with the result.
+var traps := {}        # square -> {"kind": "calt"|"mine", "name", "die", "fx", "node"}
+var gren_n := 0        # grenades thrown this fight (2 at most)
+var nest_n := 0        # Nestbreakers rolled this fight (1 at most)
+var stone_n := 0       # hornet stones slung this fight (3 at most)
+var kit_open := false  # the card row shows your demolitions instead of your moves
+const FALL_DIE := [4, 10, 0]   # a pillar coming down on you
+const FALL_LEN := 3            # squares a pillar covers when it falls
+
+func _kit_give(u: Dictionary) -> void:
+	var dk = main.get("demo_kit")
+	if not (dk is Dictionary) or dk.is_empty():
+		return
+	u.kit = (dk.kit as Dictionary).duplicate()
+	for k in ["iwasp", "pwasp", "swasp", "nest", "hive", "stone", "calf", "calc"]:
+		if u.kit.get(k, 0) > 0:
+			u.cards.append("dm_" + k)
+	if _mine_key(u) != "":
+		u.cards.append("dm_mine")
+
+func is_kit(k: String) -> bool:
+	return MAPS.CARDS[k].has("kit")
+
+# the first regional mine you carry ("rm-roots" ...), or ""
+func _mine_key(u: Dictionary) -> String:
+	for k in u.get("kit", {}):
+		if String(k).begins_with("rm-") and u.kit[k] > 0:
+			return k
+	return ""
+
+func _kit_key(u: Dictionary, k: String) -> String:
+	var c: Dictionary = MAPS.CARDS[k]
+	return _mine_key(u) if c.kit == "mine" else String(c.kit)
+
+func kit_left(u: Dictionary, k: String) -> int:
+	var kk := _kit_key(u, k)
+	return int(u.get("kit", {}).get(kk, 0)) if kk != "" else 0
+
+func card_name(u: Dictionary, k: String) -> String:
+	var c: Dictionary = MAPS.CARDS[k]
+	if c.get("kit", "") == "mine":
+		var mk := _mine_key(u)
+		if mk != "" and MAPS.REGION_MINES.has(mk.substr(3)):
+			return MAPS.REGION_MINES[mk.substr(3)].name
+	return c.name
+
+func _kit_ok(u: Dictionary, k: String) -> bool:
+	var c: Dictionary = MAPS.CARDS[k]
+	if kit_left(u, k) <= 0:
+		return false
+	if c.get("gren", false) and gren_n >= 2:
+		return false
+	if c.kit == "nest" and nest_n >= 1:
+		return false
+	if c.kit == "stone" and stone_n >= 3:
+		return false
+	return true
+
+func _mine_spec(u: Dictionary) -> Dictionary:
+	var mk := _mine_key(u)
+	var r: Dictionary = MAPS.REGION_MINES.get(mk.substr(3), {"name": "Mine", "die": [3, 6, 0], "fx": ""})
+	return {"name": r.name, "die": r.die, "fx": r.fx}
+
+func _used(u: Dictionary, kk: String) -> void:
+	u.kit[kk] = max(0, int(u.kit.get(kk, 0)) - 1)
+	if u.id == "you" and main.get("demo_kit") is Dictionary and not main.demo_kit.is_empty():
+		main.demo_kit.used[kk] = int(main.demo_kit.used.get(kk, 0)) + 1
+
+# What a square holds that a blast can bring down: "low" (a bush, rock, egg clutch, broken pillar),
+# "tall" (tall rock: a greater piece or a mine at its foot), "pillar" (a standing pillar), or "".
+func _breakable(p: Vector2i) -> String:
+	if tile(p) == null:
+		return ""
+	match raw(p):
+		"c", "p":
+			return "low"
+		"P":
+			return "pillar"
+		"#":
+			# the board's corners and edges hold the cave up; only tall rock inside the board can go
+			return "tall" if p.x > 0 and p.y > 0 and p.x < W - 1 and p.y < H - 1 else ""
+	return ""
+
+# The squares a demolitions card can be aimed at from where u stands.
+func sq_targets(u: Dictionary, k: String) -> Array:
+	var c: Dictionary = MAPS.CARDS[k]
+	var out := []
+	if not c.get("sq", false):
+		return out
+	var from: Vector2i = u.pos
+	for y in H:
+		for x in W:
+			var p := Vector2i(x, y)
+			var dd := dist(from, p)
+			if dd < c.min or dd > c.max or tile(p) == null:
+				continue
+			var br := _breakable(p)
+			if c.get("place", "") != "":
+				# set on an empty square you could stand on, or (a mine) at the foot of a pillar or tall rock
+				var open: bool = tile(p) not in ["#", "w"] and at(p) == null and not traps.has(p)
+				if open or (c.place == "mine" and br in ["pillar", "tall"]):
+					out.append(p)
+				continue
+			if not los(from, p):
+				continue
+			var t = at(p)
+			if (t != null and t.side != u.side) or br == "low" or br == "pillar" or (br == "tall" and c.get("great", false)):
+				out.append(p)
+	return out
+
+# Your piece plays a demolitions card at square p.
+func dm_use(u: Dictionary, k: String, p: Vector2i) -> void:
+	var c: Dictionary = MAPS.CARDS[k]
+	var kk := _kit_key(u, k)
+	u.acted = true
+	_face(u, dir_to(u.pos, p))
+	if c.get("place", "") == "calt":
+		_used(u, kk)
+		await _lob(u, p, Color("9a8a70"), 0.35)
+		_set_trap(p, {"kind": "calt", "name": c.name, "die": c.die, "fx": ""})
+		_log("%s %s on %s" % [_verb(u, "scatter"), c.name.to_lower(), p])
+		return
+	if c.get("place", "") == "mine":
+		var ms := _mine_spec(u)
+		_used(u, kk)
+		var br := _breakable(p)
+		if br in ["pillar", "tall"]:
+			_log("%s a %s at the foot of the %s" % [_verb(u, "set"), ms.name, "pillar" if br == "pillar" else "rock"])
+			await _boom(p, ms.die, ms.fx, false, u, true)
+			return
+		await _lob(u, p, Color("c0603a"), 0.25)
+		_set_trap(p, {"kind": "mine", "name": ms.name, "die": ms.die, "fx": ms.fx})
+		_log("%s a %s on %s" % [_verb(u, "set"), ms.name, p])
+		return
+	_used(u, kk)
+	if c.get("gren", false):
+		gren_n += 1
+		if c.kit == "nest":
+			nest_n += 1
+	_log("%s %s %s" % [_verb(u, "throw"), "an" if c.name[0] in "AEIOU" else "a", c.name])
+	await _lob(u, p, Color("ff9a40"), 0.5)
+	await _boom(p, c.die, c.get("fx", ""), true, u, c.get("great", false))
+
+# A thrown thing arcs from u to square p.
+func _lob(u: Dictionary, p: Vector2i, col: Color, secs: float) -> void:
+	var b := MeshInstance3D.new()
+	b.mesh = M.sph(0.11, 8)
+	b.material_override = M.glow(col, 2.2)
+	root.add_child(b)
+	var a: Vector3 = u.node.position + Vector3(0, 0.9, 0)
+	var z: Vector3 = tile_pos(p) + Vector3(0, 0.15, 0)
+	var hgt: float = 1.2 + a.distance_to(z) * 0.25
+	var tw := create_tween()
+	tw.tween_method(func(t: float): b.position = a.lerp(z, t) + Vector3(0, sin(t * PI) * hgt, 0), 0.0, 1.0, secs * (0.6 if fast else 1.0))
+	await tw.finished
+	b.queue_free()
+
+# The blast at p: die to whatever stands there (and fx), half to anyone beside it when splash, and whatever
+# stands on the square comes down: low cover is cleared, tall rock breaks to rubble (great), a pillar falls.
+func _boom(p: Vector2i, die: Array, fx_k: String, splash: bool, by: Dictionary, great: bool) -> void:
+	var at3 := tile_pos(p) + Vector3(0, 0.4, 0)
+	world.flash(at3 + Vector3(0, 0.6, 0), Color("ffa040"), 6.0, 0.4, 7.0)
+	fx.burst(at3, Color(1.0, 0.6, 0.2, 0.9), 30, 3.0, 0.12, 1.2, 0.5)
+	fx.burst(at3, Color(0.25, 0.22, 0.2, 0.8), 24, 1.4, 0.3, 0.6, 1.4)
+	fx.shake = 1.0
+	fx._play("thud", -3.0, 0.7)
+	last_from = by.pos
+	var t = at(p)
+	if t != null:
+		var d := roll(die)
+		_log("the blast hits %s for %d" % [t.name, d])
+		await hurt(t, d, d >= 20)
+		if t.alive:
+			_after(t, fx_k)
+	if splash:
+		for dd in DIRS:
+			var o = at(p + dd)
+			if o != null and o.alive:
+				var h: int = max(1, roll(die) / 2)
+				_log("%s is caught at the edge of it: %d" % [o.name, h])
+				last_from = p
+				await hurt(o, h)
+	var br := _breakable(p)
+	if br == "low":
+		G[p.y][p.x] = "."
+		_remake(p)
+		_log("the blast clears the square")
+	elif br == "tall" and great:
+		G[p.y][p.x] = "r"
+		_remake(p)
+		_log("the rock breaks to rubble")
+	elif br == "pillar":
+		var d2: Vector2i = await _pick_fall(by, p)
+		await topple(p, d2, by)
+
+# what a blast or a mine does after the damage
+func _after(t: Dictionary, k: String) -> void:
+	match k:
+		"burn":
+			t.dots = t.get("dots", []) + [{"n": 3, "die": [1, 4, 0], "why": "burning"}]
+			_say(t, "burning", Color("ff9a40"))
+		"bleed":
+			t.dots = t.get("dots", []) + [{"n": 3, "die": [1, 4, 0], "why": "bleeding"}]
+			_say(t, "bleeding", Color("e05050"))
+		"blind", "shade":
+			t.blind = true
+			_say(t, "blinded", Color("c0c8d0"))
+		"still":
+			t.stun = 1
+			_say(t, "held fast", Color("f3d27a"))
+		"soft":
+			t.ac = max(8, t.ac - 2)
+			_say(t, "armour split", Color("f3d27a"))
+
+# burning and bleeding, at the start of the piece's turn
+func _dots(u: Dictionary) -> void:
+	var left := []
+	for dt in u.get("dots", []):
+		var d := roll(dt.die)
+		_log("%s is %s: %d" % [u.name, dt.why, d])
+		await hurt(u, d)
+		if dt.n > 1:
+			left.append({"n": dt.n - 1, "die": dt.die, "why": dt.why})
+		if not u.alive:
+			return
+	u.dots = left
+
+# Which way does the pillar fall? You tap a blue square beside it; the board's own players pick the way
+# that lands on the most foes.
+func _pick_fall(by: Dictionary, p: Vector2i) -> Vector2i:
+	var ways := []
+	for d in DIRS:
+		if tile(p + d) != null and tile(p + d) != "#":
+			ways.append(d)
+	if ways.is_empty():
+		return DIRS[0]
+	var best: Vector2i = ways[0]
+	var bs := -INF
+	for d in ways:
+		var sc := 0.0
+		for q in _fall_line(p, d):
+			var o = at(q)
+			if o != null:
+				sc += (1.0 if o.side != by.side else -1.5)
+		if sc > bs:
+			bs = sc
+			best = d
+	if by.side != "you" or (auto and not demo):
+		return best
+	_clear_ov()
+	for d in ways:
+		_ov(p + d, "face")
+	ui.panel(null, self)
+	ui.info("[b]The pillar is going.[/b] Tap a blue square to bring it down that way: everything in the %d squares it falls across takes 4d10, friends too." % FALL_LEN)
+	while true:
+		var ev: Dictionary
+		if demo:
+			await wait(1.0)
+			ev = {"type": "tile", "pos": p + best}
+		else:
+			ev = await picked
+		if ev.type == "tile" and (ev.pos - p) in ways:
+			_clear_ov()
+			return ev.pos - p
+		if ev.type in ["end", "keep"]:
+			_clear_ov()
+			return best
+	return best
+
+func _fall_line(p: Vector2i, d: Vector2i) -> Array:
+	var out := []
+	for i in range(1, FALL_LEN + 1):
+		var q := p + d * i
+		if tile(q) == null or tile(q) == "#":
+			break
+		out.append(q)
+	return out
+
+# The pillar comes down along d: it tips over its foot, crashes across up to three squares, and leaves
+# its stump and its broken drums behind as low cover.
+func topple(p: Vector2i, d: Vector2i, by: Dictionary) -> void:
+	var line := _fall_line(p, d)
+	var t: Node3D = tile_nodes[p]
+	var pv := Node3D.new()
+	var edge := Vector3(t.position.x + d.x * TS * 0.5, level(p) * LV, t.position.z + d.y * TS * 0.5)
+	pv.position = edge
+	root.add_child(pv)
+	t.reparent(pv)
+	var axis := Vector3(d.x, 0, d.y).cross(Vector3.UP).normalized()
+	_log("the pillar comes down")
+	fx._play("topple", -2.0, 0.6)
+	var tw := create_tween()
+	tw.tween_property(pv, "quaternion", Quaternion(axis, -PI * 0.5), 0.75 if not fast else 0.35).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	await tw.finished
+	fx.shake = 1.4
+	fx._play("thud", 0.0, 0.5)
+	for q in line:
+		var at3 := tile_pos(q)
+		fx.burst(at3 + Vector3(0, 0.2, 0), Color(0.75, 0.7, 0.62, 0.8), 18, 1.6, 0.18, 1.0, 1.0)
+	world.flash(tile_pos(line[0] if not line.is_empty() else p), Color("ffe0b0"), 4.0, 0.3, 6.0)
+	await wait(0.25)
+	pv.queue_free()
+	tile_nodes.erase(p)
+	G[p.y][p.x] = "p"
+	_remake(p, false)
+	for q in line:
+		if raw(q) in [".", "r", "c", "=", "h", "o", "i"]:
+			G[q.y][q.x] = "p"
+		_remake(q)
+	for q in line:
+		var o = at(q)
+		if o != null and o.alive:
+			var dmg := roll(FALL_DIE)
+			_log("the pillar falls on %s: %d" % [o.name, dmg])
+			last_from = p
+			await hurt(o, dmg, dmg >= 30)
+		if traps.has(q) and traps[q].kind == "calt":
+			pass  # caltrops stay under the rubble
+
+# Build a square again after its ground changed.
+func _remake(p: Vector2i, free_old := true) -> void:
+	if free_old and tile_nodes.has(p):
+		tile_nodes[p].queue_free()
+	overlays.erase(p)
+	_make_tile(p)
+	if traps.has(p) and traps[p].node != null:
+		traps[p].node.position.y = top_y(p)
+
+func _set_trap(p: Vector2i, tr: Dictionary) -> void:
+	var n := Node3D.new()
+	n.position = Vector3(tile_pos(p).x, top_y(p), tile_pos(p).z)
+	root.add_child(n)
+	if tr.kind == "calt":
+		var m := M.mat(Color("4a4440"), 0.4, Color(0, 0, 0, 0), 1.0, 1.0, 0.8)
+		for i in 9:
+			var a := rng.randf() * TAU
+			var r := rng.randf_range(0.05, 0.42)
+			M.part(n, M.box(0.05, 0.16, 0.05), m, Vector3(cos(a) * r, 0.06, sin(a) * r), Vector3(rng.randf_range(-40, 40), rng.randf() * 90, rng.randf_range(-40, 40)))
+	else:
+		M.part(n, M.sph(0.2, 10), M.mat(Color("6a4a30"), 0.6), Vector3(0, 0.12, 0), Vector3.ZERO, Vector3(1, 0.8, 1))
+		var fuse := M.part(n, M.sph(0.05, 6), M.glow(Color("ff8030"), 2.6), Vector3(0, 0.3, 0))
+		var tw := fuse.create_tween().set_loops()
+		tw.tween_property(fuse, "scale", Vector3.ONE * 1.6, 0.4)
+		tw.tween_property(fuse, "scale", Vector3.ONE, 0.4)
+	tr.node = n
+	traps[p] = tr
+
+# A foe steps on a square you set: caltrops hurt and stop it there; a mine goes off and is gone.
+# Returns true when the piece has to stop.
+func _trap_step(u: Dictionary, p: Vector2i) -> bool:
+	if not traps.has(p) or u.side == "you":
+		return false
+	var tr: Dictionary = traps[p]
+	var d := roll(tr.die)
+	if tr.kind == "calt":
+		_log("%s steps on the %s: %d" % [u.name, String(tr.name).to_lower(), d])
+		_say(u, "caltrops!", Color("f3d27a"))
+		await hurt(u, d)
+		return true
+	traps.erase(p)
+	tr.node.queue_free()
+	_log("%s sets off the %s: %d" % [u.name, tr.name, d])
+	var at3 := tile_pos(p) + Vector3(0, 0.3, 0)
+	world.flash(at3 + Vector3(0, 0.6, 0), Color("ffa040"), 5.0, 0.35, 6.0)
+	fx.burst(at3, Color(1.0, 0.6, 0.2, 0.9), 24, 2.4, 0.12, 1.2, 0.5)
+	fx.shake = 0.9
+	fx._play("thud", -4.0, 0.75)
+	last_from = p
+	await hurt(u, d, d >= 15)
+	if u.alive:
+		_after(u, tr.fx)
+	return true

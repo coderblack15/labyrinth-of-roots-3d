@@ -83,6 +83,7 @@ func _ready() -> void:
 
 var kith := {}   # the Kithcaller's beast for this fight, from the 2D game (see _from_2d)
 var voice := {}  # a Rootsinger's Breath and songs, from the 2D game (see _voice)
+var demo_kit := {} # Waspstill: the grenades, stones, caltrops and mines you carry, from the 2D game (see _demo)
 var company := []  # your company from the 2D game (Tyra, the sellswords...): unit dicts (see _company)
 var text_scale := 1.0  # the 2D game's text size (ts=s|m|l|xl), so the board's writing matches it
 var foes := {}   # the story fight's own foe, from the 2D game: {"unit": unit dict, "count": n, "boss": bool} (see _foes)
@@ -200,12 +201,17 @@ func _from_2d(q: Dictionary) -> void:
 		await _foes(q, tier)
 	if q.get("cast", "") == "1":
 		_voice(q)
+	if q.has("dmr"):
+		_demo(q)
 	world.player.visible = false
 	var res: Dictionary = await run_battle(board, hp, "Back to the story", tier)
 	var hpf: float = float(res.hp) / float(mx)
-	print("[from2d] ", res.result, " ", hpf, (" br " + str(voice.br)) if not voice.is_empty() else "")
+	print("[from2d] ", res.result, " ", hpf, (" br " + str(voice.br)) if not voice.is_empty() else "", (" dmu " + demo_used()) if not demo_kit.is_empty() else "")
 	if OS.has_feature("web"):
 		var brs := (", br: %d" % int(voice.br)) if not voice.is_empty() else ""
+		var used := demo_used()
+		if used != "":
+			brs += ", dmu: %s" % JSON.stringify(used)
 		JavaScriptBridge.eval("window.parent.postMessage({lor3d: 1, result: '%s', hpf: %f%s}, '*')" % [res.result, hpf, brs], true)
 	if autoplay and not OS.has_feature("web"):
 		get_tree().quit()
@@ -277,6 +283,28 @@ func _voice(q: Dictionary) -> void:
 	voice = {"br": int(q.get("br", "0")), "brmax": max(1, int(q.get("brmax", q.get("br", "1")))), "pow": int(q.get("pow", "0")),
 		"tsatk": int(q.get("tsatk", "5")), "tsd": [int(dd[0]) if dd.size() == 2 else 1, int(dd[1]) if dd.size() == 2 else 8],
 		"sp": String(q.get("sp", "ts")).split(","), "aff": String(q.get("aff", ""))}
+
+# Waspstill (the 2D demolitions talent): dmr=rank, dmsl=1 with the Hornet Sling, dm=key.count,... where key is
+# iwasp, pwasp, swasp, nest, hive (grenades), stone (hornet stones), calf / calc (caltrop bags) or rm-REGION (mines).
+# What you use on the board goes back as dmu, the same "key.count" list.
+func _demo(q: Dictionary) -> void:
+	var kit := {}
+	for pair in String(q.get("dm", "")).split(",", false):
+		var kv: PackedStringArray = pair.rsplit(".", true, 1)
+		if kv.size() == 2 and int(kv[1]) > 0:
+			kit[kv[0]] = int(kv[1])
+	if q.get("dmsl", "") != "1":
+		kit.erase("stone")
+	demo_kit = {"rank": int(q.get("dmr", "1")), "kit": kit, "used": {}}
+
+func demo_used() -> String:
+	if demo_kit.is_empty():
+		return ""
+	var out := []
+	for k in demo_kit.used:
+		if int(demo_kit.used[k]) > 0:
+			out.append("%s.%d" % [k, int(demo_kit.used[k])])
+	return ",".join(out)
 
 # A painting from the 2D game's own folder (path as the 2D page has it, e.g. art/b_ID.webp).
 # Only on the web, where the 3D page sits at godot/play/ beside the game. null if it can't be had.
