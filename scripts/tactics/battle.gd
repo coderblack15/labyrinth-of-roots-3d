@@ -14,7 +14,8 @@ const LOOK = preload("res://scripts/look.gd")
 const MAPS = preload("res://scripts/tactics/maps.gd")
 const DG = preload("res://scripts/explore/dungeons.gd")
 const TOKEN = preload("res://shaders/token.gdshader")
-const TS := 1.2       # one square
+const TS := 1.5       # one square (was 1.2; widened 1 Dec 2026 so squares are easy to tap)
+const TS0 := 1.2      # the old square, which the overview camera distance was tuned for
 const LV := 0.45      # one level of height (the boards rise in steps)
 const SINK := 0.12    # how far sinking ground sits down
 const DIRS := [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)]
@@ -179,7 +180,7 @@ func build() -> void:
 			_greenery(t, p, k, top)
 			var ov := MeshInstance3D.new()
 			var om := PlaneMesh.new()
-			om.size = Vector2(TS * 0.86, TS * 0.86)
+			om.size = Vector2(TS * 0.86, TS * 0.86)  # leave a dark seam so each square reads on its own
 			ov.mesh = om
 			ov.position = Vector3(0, top + 0.035, 0)
 			ov.visible = false
@@ -1537,7 +1538,8 @@ func _focus_on(p: Vector2i) -> void:
 func _place_cam(snap := false) -> void:
 	var vs := get_viewport().get_visible_rect().size
 	var portrait := vs.y > vs.x
-	var d := (19.0 if portrait else 14.0) * cam_zoom
+	# the overview pulls back a little for the wider squares (they still come out bigger); the close-in phone follow keeps its distance
+	var d := (19.0 if portrait else 14.0) * cam_zoom * (1.0 if portrait and closeup == "" else sqrt(TS / TS0))
 	var pitch := deg_to_rad(52.0)
 	var off := Vector3(0, sin(pitch), cos(pitch)) * d
 	off = off.rotated(Vector3.UP, cam_yaw + cam_spin)
@@ -1646,7 +1648,9 @@ func _unhandled_input(e: InputEvent) -> void:
 		if not dragging and e.position.distance_to(drag_from) > 14.0:
 			dragging = true
 		if dragging and piece_drag:
-			var p = _pick_square(e.position)
+			var p = _snap(e.position, reach.keys().filter(func(q): return q is Vector2i and q != cur_unit.pos), false)
+			if p == null:
+				p = _pick_square(e.position)
 			_drag_show(p if p != null and reach.has(p) and p != cur_unit.pos else null)
 			return
 		if dragging:
@@ -1733,8 +1737,59 @@ func _drag_show(p) -> void:
 	ring.position = last + Vector3(0, -0.06, 0)
 	drag_path.add_child(ring)
 
-# The square under a screen point: pieces first (they stand up off the board), then square tops.
+# How wide one square looks on screen just now, in pixels (round the middle of the board).
+func _sq_px() -> float:
+	var cam: Camera3D = world.cam
+	var c := tile_pos(Vector2i(W / 2, H / 2))
+	if cam.is_position_behind(c):
+		return 60.0
+	var a := cam.unproject_position(c - Vector3(TS * 0.5, 0, 0))
+	var b := cam.unproject_position(c + Vector3(TS * 0.5, 0, 0))
+	return max(24.0, a.distance_to(b))
+
+# Forgiving taps (Adrian, 1 Dec 2026: "I wasn't able to select the correct square" while moving).
+# Of the squares you can use right now (gold, red, blue), the one nearest the finger wins, if it is
+# within most of a square. A square whose top is right under the finger counts as very near, and a
+# piece standing on a lit square can be tapped on its painting as well as its square.
+func _snap(sp: Vector2, keys: Array, pieces := true):
+	var cam: Camera3D = world.cam
+	var sq := _sq_px()
+	var lim: float = max(40.0, sq * 0.8)
+	var under = _pick_square(sp)
+	var best = null
+	var bd := INF
+	for p in keys:
+		if not (p is Vector2i):
+			continue
+		var c := tile_pos(p)
+		if cam.is_position_behind(c):
+			continue
+		var d := cam.unproject_position(c).distance_to(sp)
+		if p == under:
+			d = min(d, sq * 0.2)
+		if pieces:
+			var u = at(p)
+			if u != null and u.alive and u != cur_unit:  # your own painting stands over the square behind you
+				d = min(d, cam.unproject_position(u.piv.global_position).distance_to(sp) * 0.8)
+		if d < lim and d < bd:
+			bd = d
+			best = p
+	return best
+
+# The squares lit up for you right now: where you can walk, who you can hit, which way you can face.
+func _lit() -> Array:
+	var out := []
+	for p in overlays:
+		if overlays[p].visible:
+			out.append(p)
+	return out
+
+# The square under a screen point: a lit square near the finger first (see _snap), then pieces
+# (they stand up off the board), then square tops.
 func pick(sp: Vector2):
+	var lit = _snap(sp, _lit())
+	if lit != null:
+		return lit
 	var cam: Camera3D = world.cam
 	var best = null
 	var bd := 48.0
